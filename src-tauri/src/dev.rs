@@ -2,7 +2,8 @@
 //! `--features dev-control`, so it is never in a normal build.
 //!
 //! One command per line on standard input: `show`, `hide`, `toggle`, `state`, `quit`, and `eval <script>`, which runs
-//! a script in the panel's page. A script answers by emitting a `dev-log` event, printed here on standard output:
+//! a script in the panel's page. `state` says which modules run, what their list commands answer, and what can be
+//! read of the panel and the tray. A script answers by emitting a `dev-log` event, printed here on standard output:
 //!
 //! ```text
 //! eval window.__TAURI_INTERNALS__.invoke("plugin:event|emit", {event: "dev-log", payload: document.title})
@@ -26,7 +27,10 @@ use std::{io::BufRead, path::PathBuf};
 
 use tauri::{AppHandle, Listener, Manager};
 
-use crate::{modules::shelf, panel};
+use crate::{
+    modules::{shelf, sift},
+    panel,
+};
 
 /// The folder named by `SHELF_DATA_DIR`, if it is set.
 pub fn data_dir() -> Option<PathBuf> {
@@ -52,8 +56,9 @@ fn run(app: &AppHandle, line: &str) {
         "hide" => panel::hide(app),
         "toggle" => panel::toggle(app),
         "state" => println!(
-            "[dev] {}\n[dev] {}\n[dev] menu says {:?}\n[dev] {}",
+            "[dev] {}\n[dev] {}\n[dev] {}\n[dev] menu says {:?}\n[dev] {}",
             shelf_state(app),
+            sift_state(app),
             state(app),
             crate::tray::toggle_label(app),
             tray_state(app)
@@ -88,6 +93,35 @@ fn shelf_state(app: &AppHandle) -> String {
         "not running"
     };
     format!("shelf module: {runs}, shelf_items answers {answer:?}")
+}
+
+/// Whether the Sift module runs, and what its `sift_list` command answers, in short. It looks at the folders, as the
+/// view does.
+fn sift_state(app: &AppHandle) -> String {
+    use sift::commands::sift_list;
+
+    let answer = match sift_list(app.clone()).map(serde_json::to_value) {
+        Ok(Ok(listing)) if listing["state"] == "ready" => {
+            let names = |rows: &serde_json::Value| -> Vec<String> {
+                let rows = rows.as_array().into_iter().flatten();
+                rows.filter_map(|row| Some(row["name"].as_str()?.to_owned())).collect()
+            };
+            format!(
+                "Ok(ready, new {:?}, older {:?})",
+                names(&listing["fresh"]),
+                names(&listing["older"])
+            )
+        }
+        Ok(Ok(stuck)) => format!("Ok(stuck, {}, in settings {})", stuck["message"], stuck["inSettings"]),
+        Ok(Err(error)) => format!("an answer that cannot be written as JSON: {error}"),
+        Err(error) => format!("Err({error:?})"),
+    };
+    let runs = if sift::is_running(app) {
+        "running"
+    } else {
+        "not running"
+    };
+    format!("sift module: {runs}, sift_list answers {answer}")
 }
 
 /// What can be read of the panel without clicking it.

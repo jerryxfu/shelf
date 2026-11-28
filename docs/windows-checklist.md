@@ -102,3 +102,26 @@ pieces are pushed does, and then:
 - [ ] After the first start, `settings.json` exists in `%APPDATA%\net.jerryxf.shelf\`.
 - [ ] Quit, set `"shelf": false` in that file, start again: the menu only has Quit Shelf. Set it back to `true`
       after.
+
+## Only with a build made after 28 Nov 2026: Sift
+
+A build made after Sift's tab is pushed has two tabs in the panel, Shelf and Sift.
+
+- [ ] The header has two tabs, and a click changes what shows. The panel can still be dragged by the space next to
+      them.
+- [ ] The Sift tab says no folder to file into is set. Its button opens Explorer with `settings.json` selected.
+- [ ] Under `"sift"` in that file, add a line to `"folders"`, then restart:
+      `{ "path": "C:/Users/you/School", "inside": true }`. **In JSON a backslash is written twice:**
+      `"C:\\Users\\you\\School"`. Forward slashes work too.
+- [ ] The Sift tab lists what is in Downloads: new files as cards at the top, and a summary of the older downloads
+      at the bottom, with a donut. Each card has a plain drawn icon: Finder's previews are macOS only for now.
+- [ ] A click on a folder moves the file there. Undo brings it back. The magnifying glass next to Undo opens
+      Explorer with the file selected in the folder it went to.
+- [ ] The magnifying glass on a card opens Explorer with the file selected. Try a name with a space and one with
+      an accent.
+- [ ] Skip turns a card into a line with Undo and Hide. Hide puts the file under "Hidden" in the older downloads.
+- [ ] The summary slides the older downloads up, and the arrow takes them down again.
+- [ ] Set `"theme": { "light": "dawn", "dark": "dusk" }` in `settings.json`, then close and open the panel: its
+      background is a soft gradient, to its square corners.
+- [ ] If OneDrive is on another drive than Downloads, a click on a folder says so and moves nothing. Note it.
+

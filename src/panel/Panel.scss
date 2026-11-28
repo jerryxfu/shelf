@@ -1,0 +1,128 @@
+@use "frame" as *;
+
+.panel {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    border-radius: $radius;
+    overflow: hidden;
+    // The outline that shows while files are held over the panel.
+    box-shadow: inset 0 0 0 2px transparent;
+    transition: box-shadow 0.12s, background-color 0.12s;
+
+    &--receiving {
+        background: var(--accent-soft);
+        box-shadow: inset 0 0 0 2px var(--accent);
+    }
+}
+
+// Where the window's corners are square, so are the panel's: a theme would otherwise leave them in another colour.
+html[data-platform="other"] .panel {
+    border-radius: 0;
+}
+
+.panel_header {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+    height: $header;
+    padding: 0 8px 0 12px;
+    border-bottom: 1px solid var(--line);
+}
+
+.panel_title {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.panel_count {
+    color: var(--text-2);
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+
+    // The files that wait for a decision: the one number in the header that asks for something.
+    &--waiting {
+        min-width: 17px;
+        padding: 0 5px;
+        border-radius: 9px;
+        background: var(--accent);
+        color: #fff;
+        font-size: 11px;
+        font-weight: 600;
+        line-height: 17px;
+        text-align: center;
+    }
+}
+
+.panel_tabs {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    // The first tab's text lines up with the rows under it.
+    margin-left: -4px;
+}
+
+.panel_tab {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 8px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--text-2);
+
+    &:hover {
+        color: var(--text);
+    }
+
+    &[aria-selected="true"] {
+        background: var(--row-hover);
+        color: var(--text);
+        font-weight: 600;
+    }
+}
+
+// The name of the chosen tab is bold, and bold text is wider. The name is written a second time, bold and unseen, in
+// the same spot: the tab is always as wide as its bold name, so choosing a tab does not nudge the other one.
+.panel_tab_name {
+    display: inline-grid;
+
+    &::after {
+        content: attr(data-name);
+        grid-area: 1 / 1;
+        height: 0;
+        overflow: hidden;
+        font-weight: 600;
+        visibility: hidden;
+    }
+}
+
+// A small square button with an icon. Every view uses it.
+.panel_button {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--text-2);
+
+    &:hover {
+        background: var(--row-hover);
+        color: var(--text);
+    }
+
+    &:active {
+        background: var(--press);
+    }
+}
+
+.panel_close {
+    margin-left: auto;
+}

@@ -13,10 +13,6 @@
 //!
 //! Plain Rust: nothing here knows about Tauri. The caller says which folder the file is in.
 
-// No module moves files yet: Sift will be the first. Until then most of this file is only used by its tests, and
-// this line tells the compiler that this is expected. When Sift calls it, the compiler will ask to remove the line.
-#![cfg_attr(not(test), expect(dead_code, reason = "nothing moves files before Sift"))]
-
 use std::{
     fmt, fs, io,
     io::Write,

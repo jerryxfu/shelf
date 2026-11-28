@@ -1,0 +1,168 @@
+<!doctype html>
+<!--
+  Shelf: the Sift view, as a clickable mock-up (26 Nov 2026).
+
+  This is the last drawing Jerry saw and said "Yes, start" to. It is a reference for the look and the behaviour, not
+  code to copy: the real view is React and SCSS, with the app's own colours (src/index.scss) and its lucide icons.
+  Trash is NOT part of the build (left for later), so it is not drawn here.
+
+  What to read from it:
+  - Tabs in the header, with the number of new files next to Sift.
+  - A row: arrow, name, size, Skip, Show in Finder. The arrow folds and unfolds the folder buttons.
+  - A sure file starts open, its named folder first and marked. An unsure file starts folded.
+  - After a click on a folder: one line with the name, the folder, and Undo.
+  - Older downloads: a strip at the bottom, under a fade, behind a bar. The bar slides a sheet up over the panel,
+    with Skip all and a close arrow.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Shelf: Sift view mock-up</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/dist/tabler-icons.min.css">
+<style>
+  :root {
+    color-scheme: light dark;
+    --page: #e8e8ed; --panel: #fbfbfd; --line: rgb(0 0 0 / 12%); --text: #1d1d1f; --text-2: #6e6e73;
+    --accent: #0a84ff; --accent-soft: rgb(10 132 255 / 14%); --ok: #248a3d; --hover: rgb(0 0 0 / 6%);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --page: #1c1c1e; --panel: #2c2c2e; --line: rgb(255 255 255 / 14%); --text: #f5f5f7; --text-2: #a1a1a6;
+      --accent-soft: rgb(10 132 255 / 24%); --ok: #30d158; --hover: rgb(255 255 255 / 8%);
+    }
+  }
+  body { margin: 0; padding: 40px; background: var(--page); color: var(--text); display: flex; justify-content: center;
+    font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; user-select: none; cursor: default; }
+  button { font: inherit; color: inherit; background: transparent; border: 0.5px solid var(--line); border-radius: 7px; }
+  button:hover { background: var(--hover); }
+  .panel { position: relative; width: 300px; height: 380px; background: var(--panel); border: 0.5px solid var(--line);
+    border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; }
+  .header { display: flex; align-items: center; gap: 4px; height: 36px; flex: none; padding: 0 8px; border-bottom: 1px solid var(--line); }
+  .tab { padding: 3px 8px; border-radius: 6px; color: var(--text-2); }
+  .tab.on { background: var(--hover); color: var(--text); font-weight: 600; }
+  .tab .n { color: var(--text-2); font-weight: 400; }
+  .list { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 6px 0; }
+  .row { display: flex; align-items: center; gap: 4px; height: 30px; padding-left: 2px; }
+  .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .size { flex: none; font-size: 12px; color: var(--text-2); padding: 0 2px; }
+  .icon { flex: none; width: 22px; height: 22px; padding: 0; border: 0; display: grid; place-items: center; color: var(--text-2); border-radius: 6px; }
+  .icon i { font-size: 16px; }
+  .folded i { transform: rotate(-90deg); }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 7px; padding-left: 28px; }
+  .chip { font-size: 12px; height: 24px; padding: 0 9px; }
+  .chip.named { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+  .done { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 2px 0 8px; color: var(--text-2); }
+  .done .to { flex: none; color: var(--text); }
+  .strip { position: relative; flex: none; height: 96px; overflow: hidden; }
+  .peek { padding: 0 6px; pointer-events: none; }
+  .fade { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(to bottom, transparent, var(--panel) 58%); }
+  .bar { position: absolute; left: 8px; right: 8px; bottom: 8px; height: 30px; display: flex; align-items: center;
+    justify-content: center; gap: 6px; font-size: 12px; background: var(--panel); }
+  .sheet { position: absolute; left: 0; right: 0; top: 36px; bottom: 0; background: var(--panel); transform: translateY(100%);
+    transition: transform 0.22s ease-out; display: flex; flex-direction: column; }
+  .sheet.up { transform: translateY(0); }
+  .sheet-head { display: flex; align-items: center; gap: 6px; height: 36px; flex: none; padding: 0 6px 0 14px;
+    border-bottom: 1px solid var(--line); color: var(--text-2); font-size: 12px; }
+  .more { padding: 8px 10px; font-size: 12px; color: var(--text-2); }
+  .empty { padding: 18px 8px; text-align: center; color: var(--text-2); }
+</style>
+</head>
+<body>
+<div class="panel" id="panel">
+  <div class="header">
+    <span class="tab">Shelf</span>
+    <span class="tab on">Sift <span class="n" id="count"></span></span>
+    <span class="icon" style="margin-left: auto;"><i class="ti ti-x"></i></span>
+  </div>
+  <div class="list" id="new"></div>
+  <div class="strip" id="strip">
+    <div class="peek" id="peek"></div>
+    <div class="fade"></div>
+    <button class="bar" id="bar"><span id="barlabel"></span><i class="ti ti-chevron-up" style="font-size: 14px;"></i></button>
+  </div>
+  <div class="sheet" id="sheet">
+    <div class="sheet-head">
+      <span id="oldlabel" style="flex: 1;"></span>
+      <button class="chip" id="skipall">Skip all</button>
+      <button class="icon" id="close" title="Close"><i class="ti ti-chevron-down"></i></button>
+    </div>
+    <div class="list" id="old" style="padding-bottom: 6px;"></div>
+  </div>
+</div>
+<script>
+  // Made-up data. The course folders are read from the disk in the real app, never written in the code.
+  var folders = ['Chimie', 'English', 'Histoire', 'Physique', 'Travail de session'];
+  var files = [
+    {n: 'Physique - labo 3.pdf', s: '1.2 MB', m: 'Physique', open: true},
+    {n: 'scan_0042.pdf', s: '640 KB', open: false},
+    {n: 'Chimie_devoir4.pdf', s: '310 KB', m: 'Chimie', old: true},
+    {n: 'installer_4.2.dmg', s: '88 MB', old: true},
+    {n: 'IMG_2291.png', s: '2.4 MB', old: true}
+  ];
+  var moreOld = 209, sheetUp = false;
+  var $ = function (id) { return document.getElementById(id); };
+
+  function icon(attr, i, name, label, cls) {
+    return '<button class="icon ' + (cls || '') + '" ' + attr + '="' + i + '" title="' + label + '"><i class="ti ti-' + name + '"></i></button>';
+  }
+
+  function row(f, i) {
+    if (f.to) {
+      return '<div class="done"><i class="ti ti-check" style="font-size: 16px; color: var(--ok);"></i>' +
+        '<span class="name">' + f.n + '</span><i class="ti ti-arrow-right" style="font-size: 14px;"></i>' +
+        '<span class="to">' + f.to + '</span><button class="chip" data-undo="' + i + '">Undo</button></div>';
+    }
+    // The folder named in the file's name comes first.
+    var order = folders.filter(function (x) { return x === f.m; }).concat(folders.filter(function (x) { return x !== f.m; }));
+    var chips = !f.open ? '' : '<div class="chips">' + order.map(function (x) {
+      return '<button class="chip' + (x === f.m ? ' named' : '') + '" data-i="' + i + '" data-f="' + x + '">' + x + '</button>';
+    }).join('') + '</div>';
+    return '<div><div class="row">' +
+      icon('data-fold', i, 'chevron-down', f.open ? 'Hide the folders' : 'Show the folders', f.open ? '' : 'folded') +
+      '<span class="name" data-fold="' + i + '">' + f.n + '</span><span class="size">' + f.s + '</span>' +
+      icon('data-skip', i, 'x', 'Skip') + icon('data-show', i, 'folder', 'Show in Finder') +
+      '</div>' + chips + '</div>';
+  }
+
+  function render() {
+    var fresh = '', old = '', peek = '', waiting = 0, oldLeft = 0;
+    files.forEach(function (f, i) {
+      if (f.gone) return;
+      if (f.old) {
+        old += row(f, i);
+        if (!f.to) { oldLeft += 1; if (oldLeft <= 3) peek += row({n: f.n, s: f.s}, i); }
+      } else {
+        fresh += row(f, i);
+        if (!f.to) waiting += 1;
+      }
+    });
+    var total = moreOld + oldLeft;
+    $('new').innerHTML = fresh || '<div class="empty">Nothing new to sort</div>';
+    $('peek').innerHTML = peek;
+    $('old').innerHTML = old + (moreOld ? '<div class="more">and ' + moreOld + ' more</div>' : '');
+    $('count').textContent = waiting;
+    $('barlabel').textContent = 'Older downloads · ' + total;
+    $('oldlabel').textContent = 'Older downloads · ' + total;
+    $('strip').style.display = total ? 'block' : 'none';
+    if (!total) sheetUp = false;
+    $('sheet').classList.toggle('up', sheetUp);
+  }
+
+  $('panel').addEventListener('click', function (e) {
+    var t = e.target.closest('[data-fold],[data-f],[data-undo],[data-skip],[data-show],#bar,#close,#skipall');
+    if (!t) return;
+    var d = t.dataset;
+    if (t.id === 'bar') sheetUp = true;
+    else if (t.id === 'close') sheetUp = false;
+    else if (t.id === 'skipall') { moreOld = 0; files.forEach(function (f) { if (f.old && !f.to) f.gone = true; }); }
+    else if (d.f) files[d.i].to = d.f;
+    else if (d.undo) files[d.undo].to = null;
+    else if (d.skip) files[d.skip].gone = true;
+    else if (d.fold) files[d.fold].open = !files[d.fold].open;
+    render();
+  });
+
+  render();
+</script>
+</body>
+</html>

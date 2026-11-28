@@ -3,16 +3,29 @@
 //! ```json
 //! {
 //!   "modules": {
-//!     "shelf": true
+//!     "shelf": true,
+//!     "sift": true
+//!   },
+//!   "sift": {
+//!     "watched_folder": "~/Inbox"
+//!   },
+//!   "theme": {
+//!     "dark": "system",
+//!     "light": "system"
 //!   }
 //! }
 //! ```
+//!
+//! `modules` says which modules are on. Every other key is a part of Shelf, and what is under it belongs to that
+//! part: a module's own values under the module's id, the panel's theme under `theme`. This file keeps them without
+//! looking inside, so a module can add a value without anything changing here.
 //!
 //! Plain Rust: nothing here knows about Tauri. The caller says which folder the file is in.
 
 use std::{collections::BTreeMap, fs, io, path::Path};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde_json::Value;
 
 pub const FILE: &str = "settings.json";
 
@@ -22,6 +35,10 @@ pub struct Settings {
     /// every time it is written. An id that no module has is kept as it is.
     #[serde(default)]
     pub modules: BTreeMap<String, bool>,
+    /// Each module's own values, under the module's id. `flatten` puts every other key of the file in here. A
+    /// `Value` is any piece of JSON, kept as it is: only the module knows what it means.
+    #[serde(flatten)]
+    own: BTreeMap<String, Value>,
 }
 
 /// What reading the settings file gave.
@@ -55,6 +72,29 @@ impl Settings {
         self.modules.get(module).copied().unwrap_or(true)
     }
 
+    /// A module's own values, read as the type the module asks for. `T` stands for that type: the module says which
+    /// values it has, and this file does not need to know. With nothing under the module's id, every value is the
+    /// type's default.
+    ///
+    /// The error says what is wrong, as when a value is of the wrong kind.
+    pub fn own<T: DeserializeOwned + Default>(&self, module: &str) -> Result<T, String> {
+        match self.own.get(module) {
+            Some(values) => T::deserialize(values).map_err(|error| error.to_string()),
+            None => Ok(T::default()),
+        }
+    }
+
+    /// Whether the file has anything under this key.
+    pub fn has_own(&self, key: &str) -> bool {
+        self.own.contains_key(key)
+    }
+
+    /// Puts a module's own values in place of the ones it had. Nothing is written to disk: see [`update`].
+    pub fn set_own<T: Serialize>(&mut self, module: &str, values: &T) -> io::Result<()> {
+        self.own.insert(module.to_owned(), serde_json::to_value(values)?);
+        Ok(())
+    }
+
     /// Writes the settings file in `dir`, in place of the one that was there. The folder is made if needed.
     pub fn save(&self, dir: &Path) -> io::Result<()> {
         let mut text = serde_json::to_string_pretty(self)?;
@@ -67,6 +107,20 @@ impl Settings {
         fs::write(&unfinished, text)?;
         fs::rename(unfinished, dir.join(FILE))
     }
+}
+
+/// Changes the settings file in `dir` while Shelf runs: reads it as it is now, lets `change` edit it, and writes it
+/// back. Reading it again first keeps what was changed by hand since Shelf started.
+///
+/// Refuses when the file is there but cannot be read: writing over it would wipe choices that only need a small fix.
+pub fn update(dir: &Path, change: impl FnOnce(&mut Settings) -> io::Result<()>) -> io::Result<()> {
+    let mut settings = match load(dir) {
+        Loaded::Found(settings) => settings,
+        Loaded::Missing => Settings::default(),
+        Loaded::Unreadable(problem) => return Err(io::Error::new(io::ErrorKind::InvalidData, problem)),
+    };
+    change(&mut settings)?;
+    settings.save(dir)
 }
 
 #[cfg(test)]
@@ -167,5 +221,122 @@ mod tests {
             panic!("the mark at the start is skipped");
         };
         assert!(!settings.is_on("shelf"));
+    }
+
+    /// A module's own values, as a module would declare them.
+    #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
+    #[serde(default)]
+    struct Own {
+        folder: String,
+        count: u32,
+    }
+
+    #[test]
+    fn a_module_reads_its_own_values_and_gets_defaults_for_what_is_missing() {
+        let scratch = Scratch::new("settings-own");
+        scratch.file(
+            FILE,
+            "{ \"modules\": { \"sift\": true }, \"sift\": { \"folder\": \"/school\" } }",
+        );
+        let Loaded::Found(settings) = load(scratch.dir()) else {
+            panic!("the file is valid");
+        };
+
+        let own: Own = settings.own("sift").unwrap();
+
+        assert_eq!(
+            own,
+            Own {
+                folder: "/school".into(),
+                count: 0
+            }
+        );
+        // A module with nothing in the file gets its defaults.
+        assert_eq!(settings.own::<Own>("shelf").unwrap(), Own::default());
+        assert!(settings.is_on("sift"));
+    }
+
+    #[test]
+    fn a_value_of_the_wrong_kind_is_reported_to_the_module_that_asks() {
+        let scratch = Scratch::new("settings-own-wrong");
+        scratch.file(FILE, "{ \"sift\": { \"folder\": 5 } }");
+        let Loaded::Found(settings) = load(scratch.dir()) else {
+            panic!("the file is valid JSON, so the core reads it");
+        };
+
+        let problem = settings.own::<Own>("sift").unwrap_err();
+
+        assert!(problem.contains("expected a string"), "{problem}");
+    }
+
+    #[test]
+    fn a_modules_own_values_are_saved_under_its_id_and_the_rest_is_kept() {
+        let scratch = Scratch::new("settings-own-save");
+        scratch.file(
+            FILE,
+            "{ \"modules\": { \"shelf\": false }, \"from-a-newer-shelf\": { \"a\": 1 } }",
+        );
+
+        update(scratch.dir(), |settings| {
+            settings.set_own(
+                "sift",
+                &Own {
+                    folder: "/school".into(),
+                    count: 2,
+                },
+            )
+        })
+        .unwrap();
+
+        let text = fs::read_to_string(scratch.dir().join(FILE)).unwrap();
+        assert_eq!(
+            text,
+            "{\n  \"modules\": {\n    \"shelf\": false\n  },\n  \"from-a-newer-shelf\": {\n    \"a\": 1\n  },\n  \
+             \"sift\": {\n    \"count\": 2,\n    \"folder\": \"/school\"\n  }\n}\n"
+        );
+    }
+
+    #[test]
+    fn update_keeps_what_was_changed_by_hand_and_makes_the_file_when_there_is_none() {
+        let scratch = Scratch::new("settings-update");
+
+        update(scratch.dir(), |settings| settings.set_own("sift", &Own::default())).unwrap();
+        // Someone edits the file while Shelf runs.
+        scratch.file(
+            FILE,
+            "{ \"modules\": { \"shelf\": false }, \"sift\": { \"folder\": \"/by-hand\" } }",
+        );
+        update(scratch.dir(), |settings| {
+            let mut own: Own = settings.own("sift").unwrap();
+            own.count = 7;
+            settings.set_own("sift", &own)
+        })
+        .unwrap();
+
+        let Loaded::Found(settings) = load(scratch.dir()) else {
+            panic!("the file is valid");
+        };
+        assert!(!settings.is_on("shelf"));
+        assert_eq!(
+            settings.own::<Own>("sift").unwrap(),
+            Own {
+                folder: "/by-hand".into(),
+                count: 7
+            }
+        );
+    }
+
+    #[test]
+    fn update_refuses_to_write_over_a_file_that_cannot_be_read() {
+        let scratch = Scratch::new("settings-update-broken");
+        let file = scratch.file(FILE, "{ \"modules\": { \"shelf\": fals } }");
+
+        let refused = update(scratch.dir(), |settings| settings.set_own("sift", &Own::default()));
+
+        assert!(refused.is_err());
+        assert_eq!(
+            fs::read_to_string(file).unwrap(),
+            "{ \"modules\": { \"shelf\": fals } }"
+        );
     }
 }

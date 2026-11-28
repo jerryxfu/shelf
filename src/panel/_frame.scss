@@ -1,0 +1,8 @@
+// Sizes that more than one file needs.
+
+// The window's corners, rounded by the core on macOS (`RADIUS` in src-tauri/src/panel.rs). What the page paints
+// itself stays inside them.
+$radius: 12px;
+
+// The header's height. What is under it is the window's height less this.
+$header: 36px;

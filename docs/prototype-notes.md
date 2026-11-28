@@ -13,14 +13,16 @@ and out of. Built and measured on 25 Nov 2026, on a MacBook Pro M5 Pro with macO
 
 - **Tray icon** (menu bar icon on macOS) with a menu: Show Shelf or Hide Shelf, and Quit Shelf.
 - **No Dock icon** on macOS.
-- **Shelf panel:** 300 by 380, floats above other windows, opens under the tray icon, can be moved by its header.
+- **Shelf panel:** 300 by 380 (320 by 460 since 28 Nov 2026), floats above other windows, opens under the tray icon, can be moved by its header.
 - **Drag in:** files and folders dropped on the panel are listed with name and size.
 - **Remove:** the X on a row takes it off the shelf. The file on disk is never touched.
 - **Drag out:** a row can be dragged to Finder or another app.
 - **Low idle cost:** hiding the panel destroys its window and web view. Showing it makes a new one.
 
 Not in the prototype, on purpose: AI, Sift, Expedite, settings, the module system. Settings and the module system
-came right after: see [Step 1](#step-1-the-core-pieces-26-nov-2026) at the end.
+came right after, then Sift: see [Step 1](#step-1-the-core-pieces-26-nov-2026),
+[Step 2, part A](#step-2-part-a-the-sift-tab-and-filing-by-click-27-nov-2026) and
+[the design round](#step-2-the-design-round-28-nov-2026) at the end.
 
 ## How to run it
 
@@ -44,16 +46,22 @@ That takes about 50 seconds and writes `src-tauri/target/release/bundle/macos/Sh
 
 ## Layout
 
-As it is after [Step 1](#step-1-the-core-pieces-26-nov-2026).
+As it is after [the design round](#step-2-the-design-round-28-nov-2026).
 
 | Path                             | What it holds                                                              |
 |----------------------------------|----------------------------------------------------------------------------|
 | `src/`                           | The interface: React, TypeScript, SCSS, built by Vite                      |
-| `src/shelf/`                     | The panel, the calls to the core, drag out                                 |
+| `src/panel/`                     | The panel's frame: the header, the tabs, which module's view shows, the themes (`themes.scss`, `theme.ts`) and the Shimmer |
+| `src/shelf/`                     | The shelf's view, its calls to the core, drag out                          |
+| `src/sift/`                      | Sift's view (`SiftView.tsx`), its cards and lines (`FileCard.tsx`), the donut, the preview, and its calls to the core |
 | `src-tauri/src/modules/mod.rs`   | The list of modules, and which of them run. Plain Rust, with unit tests    |
 | `src-tauri/src/modules/shelf/`   | The Shelf module. `items.rs` is the shelf itself: plain Rust, no Tauri, no window code, with unit tests. `commands.rs` is what the interface may ask of it |
-| `src-tauri/src/settings.rs`      | The settings file. Plain Rust, with unit tests                             |
+| `src-tauri/src/modules/sift/`    | The Sift module. Everything but `mod.rs` and `commands.rs` is plain Rust with unit tests. `listing.rs` is the one to read first: what the view shows and what its buttons do |
+| `src-tauri/src/settings.rs`      | The settings file, and each module's own values in it. Plain Rust, with unit tests |
 | `src-tauri/src/log.rs`           | The action log: move, rename, undo. Plain Rust, with unit tests            |
+| `src-tauri/src/reveal.rs`        | Shows a file in Finder or Explorer. One part per system                    |
+| `src-tauri/src/preview.rs`       | A file's picture as Finder shows it. macOS only for now                    |
+| `src-tauri/src/theme.rs`         | The panel's theme, as the settings file names it                           |
 | `src-tauri/src/lib.rs`           | The glue: reads the settings, starts the modules that run, builds the tray |
 | `src-tauri/src/commands.rs`      | What the interface may ask the core itself to do                           |
 | `src-tauri/src/panel.rs`         | The panel's window: create, place, destroy. One part per system            |
@@ -62,7 +70,7 @@ As it is after [Step 1](#step-1-the-core-pieces-26-nov-2026).
 | `src-tauri/src/scratch.rs`       | For tests only: a scratch folder per test                                  |
 
 The shelf's list lives in the Rust core, not in the page. That is what lets the web view be destroyed while the shelf
-keeps its files, and it keeps core logic free of interface code. About 2000 lines in all, a quarter of them tests.
+keeps its files, and it keeps core logic free of interface code. About 5000 lines in all, tests included.
 The prototype alone was about 1000.
 
 ## Measurements
@@ -187,6 +195,11 @@ This session cannot move the mouse or take screenshots on the Mac: macOS did not
 - Since Step 1, `state` also says whether the Shelf module runs and what its `shelf_items` command answers. In such
   a build, `SHELF_DATA_DIR` names a scratch folder for the settings and the action log, so that a test never touches
   the real ones.
+- Since Step 2, `state` says the same for Sift: whether it runs, and the names `sift_list` answers with.
+- **When the screen is asleep the page draws nothing.** Clicks and lists still work, but anything that moves (the
+  sheet's slide) stays at its first frame. A script can step it by hand: `document.getAnimations()`, then set
+  `currentTime` or call `finish()`, and read where things are.
+- The panel's page does not pick up a change to the interface's code while it is open. Hide and show the panel.
 - Memory was read with `footprint`, windows with the system's window list, the front app with `lsappinfo`.
 - `pnpm tauri dev` does not pass standard input on, so the scripted checks ran on the binary it builds, started
   directly. `pnpm tauri dev` itself was checked to build, start, and show no Dock icon.
@@ -324,4 +337,469 @@ on GitHub was built before this step and does not contain it.**
   that. It needs the interface: a notification or the settings window.
 - **Two copies of Shelf running at once** could give two actions the same id. Nothing stops a second copy today.
 - **When Sift gets its view in the panel,** two places need a second look: the check in `panel.rs` before the panel
-  opens, and the shelf's entry in the tray menu. Both assume the panel only shows the shelf.
+  opens, and the shelf's entry in the tray menu. Both assume the panel only shows the shelf. **Done in Step 2,
+  part A.**
+
+## Step 2 so far: Sift's logic (26 Nov 2026)
+
+Only the logic, in `src-tauri/src/modules/sift/`, in plain Rust. On that day the app did not use it: nothing watched a
+folder, and there were no settings, no commands and no view. [Part A](#step-2-part-a-the-sift-tab-and-filing-by-click-27-nov-2026)
+put it to use the day after.
+
+- **Course folders.** The current session is the `Session N` folder with the highest number. Its folders are the
+  courses, in alphabetical order whatever their case and accents.
+- **Order.** For a file, the folders named in the file's name come first. Nothing is guessed.
+- **Waiting files.** The files in a folder that wait to be filed, newest first.
+- **Filing.** One file goes into a course folder through the action log, so that it can be undone.
+
+### Checks
+
+| What                                                                    | Result |
+|-------------------------------------------------------------------------|--------|
+| Rust unit tests                                                         | 49 pass: 29 from before, 20 for Sift. Two more only run when asked for |
+| Linter with and without the test aid, formatter, TypeScript check       | No warnings |
+| Compiles for Windows (from the Mac)                                     | Yes |
+| The course folder finder on a real school folder, reading names only    | It finds the latest session and its folders |
+
+Not checked: none of this has run inside the app, and nothing on Windows beyond compiling.
+
+### Choices made to get it built, all open
+
+- The current session is the one with the highest number.
+- A folder's name must be in the file's name as whole words: `TOK` is found in `ToK-essay.docx`, not in `tokyo.pdf`.
+  A name of several words must be there in full and in order. Case and accents do not count.
+- Left out of the waiting files: folders, hidden files, the system's own files, empty files, and downloads in
+  progress (names that end in `.crdownload`, `.part`, `.partial`, `.download` or `.opdownload`). Firefox keeps an
+  empty file under the final name while it downloads, which is why empty files are left out.
+- A file "arrived" when it was made. A file moved into Downloads from somewhere else keeps its older time.
+- If a file of the same name is already in the course folder, filing is refused. Nothing is renamed to make room.
+- The reason written in the action log is "You chose" and the folder's name.
+
+### Read up for the rest of step 2, not tried
+
+From a web search on 26 Nov 2026. None of it has been tried in Shelf, and the library counts are estimates.
+
+- **Watching a folder:** the `notify` library (9.0.0) adds about 4 small libraries on macOS and 3 on Windows, and
+  uses each system's own watcher.
+- **macOS protects Downloads.** The first time Shelf looks there, macOS asks the user. `Info.plist` needs a line
+  that says why (`NSDownloadsFolderUsageDescription`).
+- **Notifications:** the official Tauri plugin carries buttons on desktop since 2.6.0 (Oct 2026). On macOS it uses
+  an old Apple API, and nothing confirms that it works on macOS 26 or 27.
+- **A rename that can never replace a file** exists on both systems (`renamex_np` with `RENAME_EXCL` on macOS,
+  `MoveFileExW` with no flags on Windows). It needs no new library, but a few lines of `unsafe` Rust. Rust's own
+  safe version is not in the stable release yet. This would close the gap listed under Step 1.
+- **Where a file was downloaded from** can be read on both systems with no new library. Chrome and Firefox both
+  record it, except in private windows.
+- **The text of a PDF:** built into macOS (PDFKit, 1 small library). Windows has no built-in way, so it needs a PDF
+  library of about 23 to 30 parts.
+
+## Step 2, part A: the Sift tab and filing by click (27 Nov 2026)
+
+> The view described here was redesigned the day after: see
+> [the design round](#step-2-the-design-round-28-nov-2026). What this section says about the look, about Skip and
+> about `sift-skipped.json` is how it was on 27 Nov. The rest still holds.
+
+Sift without a model, first half. Sift is a real module now, with a tab in the panel. Nothing watches the folder yet:
+Sift looks at it each time the panel opens, each time its tab is shown or left, and after each click.
+
+- **Sift is in the list of modules.** With Sift off nothing of it exists, and the panel is the shelf alone, as before.
+- **Its settings** are under `"sift"` in `settings.json`: `school_folder`, `watched_folder` (empty means Downloads)
+  and `since`, the moment Sift was first switched on. The README shows the file.
+- **New and older.** A file that arrived after `since` is new. One that was there before is an older download.
+- **The view,** as in the mock-up: two tabs with the number of new files next to Sift, one row per file, a sure file
+  open with its named folder first and marked, an unsure file folded, one line with Undo after a click, the older
+  downloads in a strip under a fade, and a bar that slides them up as a sheet, with Skip all.
+- **Commands,** all thin: list, file, undo, skip, skip all the older ones, show in Finder. The logic is in
+  `listing.rs`, in plain Rust.
+- **When a move cannot be done** the row says why in one line and nothing moves.
+- **Modules on and off.** The interface asks the core which modules run. With one module the header has its name
+  and no tabs. The panel opens when either module runs, and the tray entry is named after what it shows.
+- **macOS and protected folders.** `Info.plist` now says why Shelf looks in Downloads, and in a folder kept in the
+  cloud (the school folder may be in OneDrive).
+
+### How a module keeps its own values
+
+`settings.json` has `"modules"`, and next to it one key per module, named by the module's id. The core reads and
+writes what is under that key as a piece of JSON it does not look into. The module describes its values in a type
+of its own (`Config` in `sift/config.rs`) and asks the core to read them as that type.
+
+- A new value for a module is one line in that module. Nothing changes in the core.
+- A key the app does not know is kept as it is, as for an unknown module in `"modules"`.
+- A slip in a module's part (a wrong key, a number where a text belongs) is that module's to report. Sift says it in
+  its tab.
+
+The other way considered: one object per module with `"on"` inside it. That would have changed the file that step 1
+already writes.
+
+### Checks
+
+| What                                                                         | Result |
+|------------------------------------------------------------------------------|--------|
+| Rust unit tests                                                              | 80 pass: 49 from before, less one that moved, plus 32 new. Two more only run when asked for |
+| Linter with and without the test aid, formatter, TypeScript check            | No warnings |
+| Compiles for Windows, and the linter for Windows (from the Mac)              | Yes, no warnings |
+| The interface builds for a packaged app                                      | Yes: 255 KB of JavaScript (78 KB gzipped), 247 before |
+| Anything downloaded                                                          | Nothing. `time` gained its `parsing` part, which was already there for Tauri |
+
+By script, with the test build, a scratch data folder, and scratch folders standing in for Downloads and for the
+school folder:
+
+| Run                                             | Result |
+|-------------------------------------------------|--------|
+| No settings file, no school folder              | The app starts as before. `settings.json` is written with both modules on and Sift's three values. The panel has two tabs. The Sift tab says "The school folder is not set.", how to set it, and has the button. Downloads is not read |
+| The tabs                                        | A click changes the view. The number of new files is next to Sift. The panel opens again on the tab used last |
+| The list                                        | New files and older ones are told apart. A folder, an empty file and a download in progress are left out |
+| Sure and unsure rows                            | The file with a folder in its name is open, that folder first and marked. The other is folded. The arrow folds and unfolds both |
+| Filing                                          | The file is in the course folder, the row is one line with the folder and Undo, the number on the tab goes down, and the action log has the line |
+| Undo                                            | The file is back, the row is as before, and the log has a second line |
+| A file of the same name is already in the folder | The row says "Chimie already has a file with this name. Nothing was moved." Both files are untouched |
+| The folder was removed before the click         | The row says the folder is no longer in the session. Its button is gone at the next look |
+| The folder is on another disk                   | The row says so. Nothing moved, nothing in the log. Tried with a small scratch disk image |
+| Undo after the file was moved on by hand        | The line says the file is no longer where Sift put it |
+| Skip                                            | The row goes, the file stays in Downloads, and `sift-skipped.json` has it |
+| The sheet                                       | The bar brings it up and the arrow takes it down. Stepped by hand, because the screen was asleep: halfway, the sheet's top is exactly at the bottom edge of what it covers, and the rows under it have not moved |
+| Filing and Undo in the sheet                    | As in the list of new files. The count on the bar follows |
+| Skip all                                        | The older downloads are gone, the sheet goes down, the strip goes, and the new files stay |
+| Hide then show, and quit then start             | Skipped files stay away. A filed line is gone, as intended |
+| Files dropped while the Sift tab shows          | The panel lights up, the files go on the shelf, and the Shelf tab comes to the front. With simulated events, as in the prototype |
+| The shelf off, Sift on                          | The panel shows only Sift, with "Sift" and its number in the header and no tabs. The tray menu says Show Sift, then Hide Sift. A dragged file does not light the panel. The settings file is untouched |
+| Sift off, the shelf on                          | As before step 2: "Shelf" in the header, no tabs. Sift's commands answer "The Sift module is off." Nothing is written |
+| Both off                                        | No entry in the menu, and the panel stays closed |
+| A missing comma in `settings.json`              | The app starts with the defaults. The Sift tab says where the slip is (line and column). The file is untouched |
+| A wrong key in Sift's part                      | The Sift tab names the wrong key and the three right ones. The file is untouched |
+| A school folder that is not there, written with `~` | The Sift tab says so, with the full path |
+| Show in Finder                                  | The command runs with no error. A file that is gone gives "This file is no longer there." |
+
+**Not checked:**
+
+- **Anything by hand.** The look, the fade, the slide in real time, hover, a real download: see the list below.
+- **The two questions macOS asks,** about Downloads and about a folder kept in the cloud. The scratch folders are
+  not protected, so they never came up.
+- **Whether Finder really shows the file.** A session cannot see the screen. The command returned with no error.
+- **Anything on Windows** beyond compiling. Show in Explorer is written from the documentation.
+- **The real folders.** No session looked in the real Downloads.
+
+### To try by hand
+
+With `pnpm tauri dev`. The first three need no setup.
+
+1. **The tabs.** Shelf and Sift in the header. Does the other tab stay still when one is chosen? Is the chosen one
+   clear enough, in light and in dark?
+2. **The Sift tab with nothing set.** The message, and the button that shows `settings.json` in Finder.
+3. **Drop a file while the Sift tab shows.** It should go on the shelf, and the Shelf tab should come forward.
+4. **Set the school folder** in `settings.json` (`"school_folder"`, under `"sift"`), then restart. macOS may ask
+   about Downloads, and about OneDrive. If the tab says Shelf is not allowed, the line under it says where to allow
+   it.
+5. **A real download.** Download a file, then open the panel: it should be on the Sift tab as new, and the number
+   on the tab should count it. One with a course's name in its name should start open.
+6. **A row.** The arrow and the name both fold and unfold. Hover on the folder buttons, Skip and Show in Finder.
+7. **File one,** then Undo. Then file one where a file of the same name is already in the folder.
+8. **The older downloads.** The fade at the bottom: are the faded rows the right amount? The bar. The slide up and
+   down: speed, and whether the sheet reads as coming over the list.
+9. **Skip all.** It cannot be undone from the interface. Deleting `sift-skipped.json` brings the files back.
+10. **Sift alone.** Set `"shelf": false`, restart: the menu should say Show Sift and the panel should have no tabs.
+
+### Choices made to get it built, all open
+
+- **A module the settings file does not mention is on,** as in step 1. New: Shelf adds the missing line at the next
+  start, so the file always shows what there is to switch off. Proposed in the README's open decisions.
+- **The current session is the one with the highest number,** as in Sift's logic. Proposed there too.
+- **`since` is taken the first time Sift starts,** school folder set or not. So on the first day every file already
+  in Downloads is an older download.
+- **Skipped files are in `sift-skipped.json`,** not in the settings: Shelf writes that list at every skip, and the
+  settings file is for people. A file is known by its name and the moment it arrived, so a later download of the
+  same name shows. Entries for files that left Downloads are dropped.
+- **Skip has no undo** in the interface.
+- **A filed row keeps its line until the panel is closed.** Later, the action log could feed a list of recent moves.
+- **The page names a file and a folder, never a path.** The core only files a file that is in the watched folder
+  into a folder that is in the current session.
+- **Empty texts, not `null`,** for the folders in the settings: the file then has quotes to type between.
+- **A path may start with `~`.**
+- **An unknown key in Sift's part is an error,** so that a slip in a key's name is said and not ignored.
+- **A button shows `settings.json` in Finder** when Sift cannot start for a reason in that file. Until the settings
+  window, this is how someone finds the file.
+- **The sheet does not paint a background.** The list in front shrinks from the bottom as the sheet rises, so it
+  looks covered, and the window's own see-through material stays the same everywhere. A sheet painted in a plain
+  colour would not match the material around it.
+- **The fade is a mask on the rows,** for the same reason: there is no one colour to fade to.
+- **The shelf's count is next to its tab too,** as it was next to its title.
+- **The tray entry says Show Sift** when Sift runs without the shelf, and Show Shelf otherwise.
+- **The panel opens on the tab used last.** It is remembered by the page, so a new installation starts on the first.
+- **Files dropped on the panel go on the shelf whichever tab shows.**
+- **The sizes and colours of the mock-up,** with two new colours in `index.scss`: green for done, orange for the
+  line that says what went wrong.
+- **Sift's commands run away from the main thread.** A look in a folder can wait on macOS's question or on a slow
+  cloud folder, and the tray must stay alive meanwhile.
+- **Show in Finder uses the system's own command** (`open -R`, `explorer /select,`), with no library.
+
+### Open points
+
+- **"Arrived" is still when the file was made.** A file moved into Downloads from elsewhere, or one whose date the
+  browser set to an older one, counts as an older download even on the day it arrives. It is not lost: it is in the
+  strip at the bottom. macOS keeps a real "date added" for each file, which would fix it there. Not tried.
+- **The line for a folder kept in the cloud** (`NSFileProviderDomainUsageDescription`) is there from reading, not
+  from a test. One report says that without it macOS refuses without asking.
+- **In `pnpm tauri dev` the questions from macOS may name the terminal,** not Shelf, or not come at all if the
+  terminal is already allowed. The packaged app is where to check them.
+- **A Windows path in `settings.json` needs two backslashes for one** (`"C:\\Users\\..."`), or forward slashes.
+  That is JSON's rule, and a trap until the settings window.
+- **Hundreds of older downloads** are all sent to the page and all drawn in the sheet. Fine for a few hundred. Not
+  measured beyond the scratch folders.
+- **A change in Downloads while the panel is open** shows only after a click or a change of tab. The watcher is
+  part B.
+- **The unreadable settings file is now said in the Sift tab,** but only there. With Sift off it is still only on
+  standard error.
+- **An Undo button the row can no longer honour** (the file was moved on by hand) stays, with its line, until the
+  panel closes.
+
+### Part B, still to do
+
+The watcher and the notification, as in [the notes above](#read-up-for-the-rest-of-step-2-not-tried). Each needs a
+library that is not in the project yet, so each is Jerry's call first.
+
+## Step 2, the design round (28 Nov 2026)
+
+Jerry tried part A by hand on 27 Nov ("it works"), and came back with six points on the interface. The view was
+redesigned over six clickable mock-ups, then built. The README's Sift section has every decision. This section says
+what was built, how it was checked, and what is still open.
+
+### What was built
+
+- **The panel is 320 by 460** (it was 300 by 380).
+- **Cards.** One per file: Finder's picture, the name, a line with kind, size and when it arrived, Skip or Hide,
+  Show in Finder, and the folder buttons under it. A folded card is 73 points tall.
+- **The folder row.** The first row of buttons shows. The page counts on the laid-out row how many buttons wrapped
+  under it, and the button at the end says so ("+2") and unfolds them.
+- **Course colours.** Eight colours, given by a folder's place in the session's alphabetical list.
+- **Previews.** A new command asks macOS for the file's picture (Quick Look) and gives the page a PNG. The page asks
+  as a row comes into view, once per file.
+- **Skip and Hide.** `sift-aside.json` replaces `sift-skipped.json`. A skipped file is an older download for the
+  core at once. The page keeps its "Skipped" line among the new files until the panel closes.
+- **Hidden files** are listed at the end of the sheet, under a divider. One whose time has run out (`hide_days`,
+  30 by default) is shown again at the next look.
+- **Hide all, with Undo.** The core answers with the names it hid, and Undo shows those again.
+- **The summary of the older downloads:** a donut drawn by the page, and the counts next to it.
+- **Show in Finder on a filed line** shows the file where the action log says it went.
+- **Themes.** Six still meshes in `themes.scss`. The core only carries the two names from `settings.json` to the
+  page. The page keeps the last theme it read, so the panel opens in it at once.
+- **Waiting.** The Shimmer says "Looking for new files" when the first look takes more than 0.3 s. A folder button
+  shows a spinner when its move takes more than 0.25 s.
+- **Looser matching of names** in `order.rs`: whole, a short form, letters in order. Three strengths, not a number.
+
+### Checks
+
+| What                                                                 | Result |
+|----------------------------------------------------------------------|--------|
+| Rust unit tests                                                      | 87 pass: 80 from before, less the ones for the skip list, plus the new ones. Two more only run when asked for |
+| Linter with and without the test aid, formatter, TypeScript check    | No warnings |
+| The linter for Windows (from the Mac)                                | No warnings |
+| The interface builds for a packaged app                              | Yes: 263 KB of JavaScript (81 KB gzipped), 255 before. 12 KB of styles |
+| Anything downloaded                                                  | One library, with Jerry's yes: `objc2-quick-look-thumbnailing` 0.3.2 (9 KB). It only describes macOS's preview functions to Rust. Everything it needs was already here for Tauri |
+
+By script, with the test build, a scratch data folder, and scratch folders standing in for Downloads and for the
+school folder (five course folders, four new files, three older ones):
+
+| Run                                    | Result |
+|----------------------------------------|--------|
+| The list                               | Four cards, newest first, each with its line of kind, size and time. The two files that name a course have that folder first and tinted. Every card says "+2" |
+| Previews                               | The four cards in view have their picture. The cards in the sheet get theirs when the sheet comes up |
+| The panel's size and the theme         | 320 by 460. With `"dark": "dusk"` in the settings and the Mac in dark mode, the page is on Dusk, dark |
+| Filing and Undo                        | The file is in the course folder and the card is one line with the folder, Undo and Show in Finder. Undo brings the card back |
+| Skip, and its Undo                     | The card becomes a "Skipped" line with Undo and Hide, and the number on the tab goes down. Undo brings the card and the number back |
+| Skip, then Hide on the line            | The line goes. The file is under "Hidden · 1" in the sheet, and the summary counts "1 hidden" |
+| Hide on an older card                  | It goes under the divider at once |
+| Hide all, and its Undo                 | Every older card is hidden and the button says Undo. Undo brings back the ones Hide all hid, and leaves hidden the two that were hidden before |
+| Show on a hidden line                  | The file is an older card again, also when it was new before it was skipped |
+| Unfolding the folders                  | The card goes from 73 to 99 points, with every folder showing |
+| Closing and opening the panel          | A file skipped just before is a normal card among the older downloads |
+| `sift-aside.json`                      | A skipped file has its name and arrival. A hidden one also has the moment it was hidden. Skips that change nothing are dropped |
+
+**Not checked:**
+
+- **Anything by hand.** The look of every theme in the real panel, the previews on real files, hover, the slide of
+  the sheet. See the list below.
+- **Light mode in the app.** The Mac was in dark mode during the run. The mock-ups were looked at in both.
+- **The two Show in Finder buttons.** Not clicked, so as not to leave Finder windows open. The path a filed line
+  shows is unit tested.
+- **A file hidden for 30 days coming back.** Unit tested with a made-up clock, not waited for.
+- **The Shimmer and the spinner in the app.** Nothing was slow enough on scratch folders to show them.
+- **Windows,** beyond the linter. There a file has a plain drawn icon, and the panel's corners are square.
+
+### To try by hand
+
+With `pnpm tauri dev`. The school folder must be set, as before.
+
+1. **The size.** 320 by 460. Is it right for both tabs?
+2. **A card.** The preview of a PDF, of a picture, of a Word file. The line under the name. Is 28 points enough for
+   the preview?
+3. **The folder row.** The first row, the "+2" button, unfolding and folding. Hover on a folder button.
+4. **A file that names a course.** Its folder is first, tinted and ringed in its colour. Try a short form, such as
+   a file called `phys_notes.pdf` with a `Physique` folder.
+5. **File one.** The line, Undo, and the magnifying glass next to Undo: it should show the file in its course folder.
+6. **Skip one.** The line with Undo and Hide. A double click on Skip should land on Undo. Close and open the
+   panel: the file should be a card in the older downloads.
+7. **The summary at the bottom.** The donut, the counts, the room above and under it.
+8. **The sheet.** Hide on a card. The "Hidden" divider and its lines. Show. Hide all, then Undo.
+9. **Themes.** In `settings.json`, set `"theme": { "light": "dawn", "dark": "dusk" }`, then close and open the
+   panel. Try `blush`, `glacier`, `latte` and `burgundy`. Switch the Mac between light and dark with the panel open.
+10. **The Shelf tab** on a theme. It was not redesigned: does it still look right next to Sift?
+
+### Tried by hand by Jerry, 28 Nov 2026
+
+With three made-up files put in Downloads for it: a PDF named with a short form of a course, a Word file that names
+a course whole, and a picture that names none.
+
+| What                                              | Result |
+|---------------------------------------------------|--------|
+| The size, on both tabs                            | Good |
+| The folder row, "+N", a file that names a course  | Good |
+| Filing, Undo, Show in Finder on the filed line    | Works |
+| The sheet: Hide, Show, Hide all and its Undo      | Works |
+| Themes                                            | They work |
+| The preview on a card                             | Asked for a bit bigger, without moving the rest |
+| A double click on Skip                            | **It landed on Hide,** not on Undo |
+| The Shelf tab on a theme                          | Not answered |
+
+Two changes came from it, both built the same day:
+
+- **The preview is 34 points** (it was 28). The card is as tall as before, and the name starts at the same place:
+  the room on each side of the picture gave the 6 points. Measured in the app: the picture is 34 by 34, and the text
+  starts 50 points from the panel's edge, as before.
+- **On a skipped line, Hide comes first and Undo is last,** at the right end. Measured in the app: the Skip button
+  is 22 points wide and Undo, 46 wide, covers all of it. The lowest 6 points of Skip's place are under the line,
+  where a click does nothing. No part of it is over Hide.
+
+The check for those two: the same scripted run on scratch folders, the 87 unit tests, the linter with and without
+the test aid, the formatter, the TypeScript check and the Windows linter. Nothing was downloaded.
+
+The six mock-ups were copied into the repo the same day, at Jerry's request:
+[docs/sift/design-rounds](sift/design-rounds), listed in [docs/sift/README.md](sift/README.md).
+
+### Choices made to get it built, all open
+
+- **The theme is under `"theme"` in `settings.json`,** not under a module: it is the panel's. It is read each time
+  the panel opens, so a change by hand needs no restart.
+- **A theme name Shelf does not know counts as `system`.** A dark theme named for light mode is used as it is, with
+  light text.
+- **`hide_days` is a number of days,** and 0 means for good. The settings window can offer 14, 30, 90 and "never".
+- **A hidden file comes back as an older download,** never as a new file, also when it was new before.
+- **Undo of Hide all** brings back what Hide all hid, not what was hidden before it.
+- **The summary counts a file under the first folder it names.** A file that names two courses counts once.
+- **"Other" and "hidden" are greys.** In dark mode "hidden" is the brighter one: a darker grey would not show.
+- **The kind on a card is the end of the file's name,** in capitals (`PDF`). Finder's own words for a kind would
+  need one more call to the system.
+- **Previews are asked for at 34 points** (28 until Jerry tried it), at the screen's own sharpness, and kept until
+  the panel closes.
+- **A missing preview is a plain drawn icon,** the same for every kind.
+- **The accent blue is darker in light mode** (`#0071e3`), so that white text on it can be read.
+- **The Shelf tab kept its rows.** It uses the same colours, so it follows the theme.
+- **The Shimmer does not keep step with the clock** as the site's does: Shelf shows one at a time.
+- **Files skipped with the build of 27 Nov come back.** `sift-skipped.json` is not read any more.
+
+### Open points
+
+- **How Sift is told where to file** was rethought the same day: see the next section.
+- **The settings window is next,** and with it: the folder picker (one more library, not yet agreed), the themes
+  as a picker, `hide_days`, and a button to clear each of Shelf's own files.
+- **A hand edit of `settings.json` made before 28 Nov has no `hide_days` line.** It counts as 30.
+- **The Trash button** has its place on the card, next to Show in Finder. Not decided, not built.
+- **Hundreds of older downloads** are all drawn in the sheet, as before. Their previews are only asked for as they
+  come into view.
+- **A change in Downloads while the panel is open** still shows only after a click or a change of tab. The watcher
+  comes after the settings window.
+- **The stand-in for the Windows resource compiler** that the check from the Mac needs must now say it is GNU
+  windres when asked with `-V`, and write an empty file at the path after `--output`.
+
+## Step 2, the list of folders (28 Nov 2026)
+
+Jerry's idea, after trying the view: Sift should not be only for school. It no longer looks for a `Session N`
+folder in a school folder. It files into a list of folders from the settings. The README has the decisions, under
+"Where Sift files". This section says what was built and how it was checked.
+
+### What was built
+
+- **`"folders"` under `"sift"` in `settings.json`** replaces `"school_folder"`. A line has a `path`, and if wanted
+  `inside`, `name` and `keywords`. A line with an empty path is passed over.
+- **`folders.rs` was written again.** It reads the list from the disk at each look: the folders inside a folder, in
+  alphabetical order, and the folders named alone. A folder given twice is offered once, at its first place, with
+  the name and keywords of the line that names it alone.
+- **Keywords in `order.rs`.** One found whole in the file's name names the folder. The three ways a folder's own
+  name is found did not change.
+- **A choice carries the folder's path and its place in the list.** The page gives the path back on a click, and
+  takes the colour from the place. The listing no longer has a session name or a list of courses.
+- **The core checks the path of a click against the list** as it is at that moment. A folder that is not on it is
+  refused, whatever the page says.
+- **In the page,** the colours are `--folder-0` to `--folder-7` (they were `--course-`). A folder button's tooltip
+  is the folder's full path.
+- **The sentences macOS shows** when it asks about Downloads and about a folder kept in the cloud say "your
+  folders", not "your course folders".
+
+### Checks
+
+| What                                                              | Result |
+|-------------------------------------------------------------------|--------|
+| Rust unit tests                                                   | 87 pass. The five about `Session N` went. Five came: three for the list, two for keywords and places |
+| Linter with and without the test aid, formatter, TypeScript check | No warnings |
+| The linter for Windows (from the Mac)                             | No warnings |
+| The interface builds for a packaged app                           | Yes: 263 KB of JavaScript (81 KB gzipped), 12 KB of styles, as before |
+| Anything downloaded                                               | Nothing |
+
+By script, with the test build and scratch folders. The list had three lines: a folder of five course folders, a
+folder elsewhere named "Taxes" with the keywords `invoice` and `receipt`, and one of the five courses named alone
+with the keyword `mef`:
+
+| Run                                         | Result |
+|---------------------------------------------|--------|
+| The buttons                                 | Six, in the list's order: the five courses, then Taxes. The course named alone is there once, at its alphabetical place |
+| Colours                                     | Each folder has the colour of its place, the same on every card |
+| `Invoice_2291.pdf`                          | Taxes is first, tinted and ringed |
+| `tp2_mef.docx`                              | The course with the keyword `mef` is first, tinted and ringed |
+| `phys_notes.pdf`, `Chimie devoir 4.docx`    | Named by a short form and whole, as before |
+| The summary of older downloads              | "1 Chimie, 1 Taxes, 1 other", each in its folder's colour |
+| A click on Taxes                            | The file is in the folder elsewhere. The line says Taxes, with its dot. Undo brings it back |
+| A folder not on the list, asked for directly | Refused: "Old course is not one of Sift's folders. Nothing was moved." |
+
+**Not checked:**
+
+- **By hand,** beyond Jerry's first try. See below.
+- **A line whose folder is gone while others are there,** in the app. Unit tested.
+- **Windows,** beyond the linter.
+
+### To try by hand
+
+1. Change `settings.json` as the next point says, and restart Shelf. Before that, the Sift tab says that it does
+   not know `school_folder`: that is expected.
+2. The same course folders as before, in the same order.
+3. Add a line for a folder elsewhere, with a name and a keyword. Restart. Its button is last, in a colour of its
+   own. A file with the keyword in its name has it first.
+4. File one there, then Undo.
+
+### Choices made to get it built, all open
+
+- **No conversion of `school_folder`.** A settings file that still has it is reported in the Sift tab, as any key
+  Sift does not know. The line is changed by hand, once.
+- **`name` and `keywords` on a line with `inside` are ignored,** without a word.
+- **A line whose folder is gone is passed over without a word,** as long as another line gives a folder. Jerry met
+  it on the first try, with a path that did not exist. An orange line at the top of the Sift tab was built for
+  it, then taken out the same day: Jerry wants it said in the settings window, not in the panel. Until the window
+  is built, nothing says it.
+- **Two paths that lead to the same folder** (a path with `..`, a link) count as two folders. Paths are compared as
+  written, after `~`.
+- **Two folders can have the same name.** Their buttons then read the same. The tooltip tells them apart.
+- **The reason in the action log** is still "You chose" and the folder's own name, not the name on its button.
+- **A change by hand to the list needs a restart,** as for the rest of Sift's part.
+- **With more than eight folders,** the ninth has the first one's colour.
+
+### Open points
+
+- **The settings window** is next. It now has a list of folders to edit, not one school folder. Its design was
+  agreed on 28 Nov 2026 over two mock-ups, kept in [docs/settings](settings/README.md). The README has the
+  decisions, and the choices about how to build it, which are proposed and open. Nothing of it is built.
+- **How the panel hints at a missing folder** (agreed 28 Nov 2026, to build with the settings window): an orange
+  dot on the gear, and nothing else in the panel. The sentence and the path are on the folder's card in the
+  settings window, with an orange dot next to "Sift" in its sidebar.
+- **The folder picker is `rfd`** (agreed 28 Nov 2026), not downloaded yet. Counted in a scratch copy of the
+  project, from the list of libraries online: `rfd` 0.18.0 without its default features adds 2 packages to
+  `Cargo.lock` (itself and `objc2-uniform-type-identifiers`). The Tauri dialog plugin adds 3 (itself,
+  `tauri-plugin-fs` and `rfd`).
+- **Moving between disks.** Still refused. More likely to be met now that a folder can be anywhere.

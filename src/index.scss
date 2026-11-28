@@ -1,22 +1,63 @@
-// Colours follow the system's light or dark appearance.
+// Colours. `data-scheme` on the page's root says whether what is painted behind the interface is light or dark: the
+// system's mode, or the chosen theme's own (src/panel/theme.ts). A theme adjusts a few of them: src/panel/themes.scss.
 :root {
-    color-scheme: light dark;
+    color-scheme: light;
 
     --text: #1d1d1f;
     --text-2: #6e6e73;
     --ground: #f5f5f7;
     --row-hover: rgb(0 0 0 / 6%);
+    --press: rgb(0 0 0 / 12%);
     --line: rgb(0 0 0 / 12%);
-    --accent: #0a84ff;
-    --accent-soft: rgb(10 132 255 / 14%);
+    // A button with words on it, and a card around a file.
+    --fill: rgb(0 0 0 / 6%);
+    --card: rgb(255 255 255 / 58%);
+    --accent: #0071e3;
+    --accent-soft: rgb(0 113 227 / 14%);
+    // Done, and "this did not work".
+    --ok: #248a3d;
+    --warn: #b25000;
 
-    @media (prefers-color-scheme: dark) {
+    // One colour per folder Sift files into, given by the folder's place in the list, then from the start again.
+    --folder-0: #2fb350;
+    --folder-1: #a550d8;
+    --folder-2: #f08c00;
+    --folder-3: #007aff;
+    --folder-4: #f0366a;
+    --folder-5: #1aa5b8;
+    --folder-6: #5856d6;
+    --folder-7: #a2845e;
+    // In the donut: the files that name no folder, and the hidden ones.
+    --part-other: rgb(0 0 0 / 20%);
+    --part-hidden: rgb(0 0 0 / 46%);
+
+    &[data-scheme="dark"] {
+        color-scheme: dark;
+
         --text: #f5f5f7;
         --text-2: #a1a1a6;
         --ground: #2c2c2e;
         --row-hover: rgb(255 255 255 / 8%);
+        --press: rgb(255 255 255 / 16%);
         --line: rgb(255 255 255 / 14%);
+        --fill: rgb(255 255 255 / 10%);
+        --card: rgb(255 255 255 / 7%);
+        --accent: #0a84ff;
         --accent-soft: rgb(10 132 255 / 24%);
+        --ok: #30d158;
+        --warn: #ff9f0a;
+
+        --folder-0: #30d158;
+        --folder-1: #bf5af2;
+        --folder-2: #ff9f0a;
+        --folder-3: #0a84ff;
+        --folder-4: #ff375f;
+        --folder-5: #40c8e0;
+        --folder-6: #7d7aff;
+        --folder-7: #ac8e68;
+        // Brighter than "other", not darker: a darker grey would not show on a dark ground.
+        --part-other: rgb(255 255 255 / 22%);
+        --part-hidden: rgb(255 255 255 / 52%);
     }
 }
 
@@ -52,4 +93,21 @@ html[data-platform="other"] body {
 button {
     font: inherit;
     color: inherit;
+}
+
+// A view that is not the one showing. Said here because a class that sets `display` would otherwise win over it.
+[hidden] {
+    display: none !important;
+}
+
+// An icon turning while something it started is under way (a spinner: lucide's LoaderCircle). As on Jerry's site
+// (jerrydev, index.scss). Kept with reduced motion: it is what says the click was heard.
+.spinning {
+    animation: spinning 1s linear infinite;
+}
+
+@keyframes spinning {
+    to {
+        transform: rotate(360deg);
+    }
 }

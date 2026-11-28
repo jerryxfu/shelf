@@ -6,23 +6,24 @@ use tauri::{
     tray::TrayIconBuilder,
 };
 
-use crate::{modules::shelf, panel};
+use crate::panel;
 
 pub(crate) const TRAY: &str = "main";
 const TOGGLE: &str = "toggle";
 const QUIT: &str = "quit";
 
-/// The "Show Shelf" / "Hide Shelf" item, kept so that its text can follow the panel.
-struct ToggleItem(MenuItem<Wry>);
+/// The "Show Shelf" / "Hide Shelf" item, kept so that its text can follow the panel. With it, the name it uses.
+struct ToggleItem(MenuItem<Wry>, &'static str);
 
 /// Call it once the modules are started: the menu only has entries for the ones that run.
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
     let menu = Menu::new(app)?;
-    // The shelf's entry, only when the Shelf module runs.
-    if shelf::is_running(app) {
-        let toggle = MenuItem::with_id(app, TOGGLE, toggle_text(false), true, None::<&str>)?;
+    // The panel's entry, only when a module shows something in the panel. It is named after that module: "Show
+    // Shelf", or "Show Sift" when Sift runs without the shelf.
+    if let Some(name) = panel::name(app) {
+        let toggle = MenuItem::with_id(app, TOGGLE, toggle_text(false, name), true, None::<&str>)?;
         menu.append_items(&[&toggle, &PredefinedMenuItem::separator(app)?])?;
-        app.manage(ToggleItem(toggle));
+        app.manage(ToggleItem(toggle, name));
     }
     menu.append(&MenuItem::with_id(app, QUIT, "Quit Shelf", true, None::<&str>)?)?;
 
@@ -50,10 +51,10 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Makes the menu say what a click will do now. Does nothing when the menu has no entry for the shelf.
+/// Makes the menu say what a click will do now. Does nothing when the menu has no entry for the panel.
 pub fn sync(app: &AppHandle) {
     if let Some(item) = app.try_state::<ToggleItem>() {
-        let _ = item.0.set_text(toggle_text(panel::is_open(app)));
+        let _ = item.0.set_text(toggle_text(panel::is_open(app), item.1));
     }
 }
 
@@ -62,12 +63,12 @@ pub fn rect(app: &AppHandle) -> Option<Rect> {
     app.tray_by_id(TRAY)?.rect().ok()?
 }
 
-/// What the shelf's entry says now, for the test aid to read. `None` when the menu has no such entry.
+/// What the panel's entry says now, for the test aid to read. `None` when the menu has no such entry.
 #[cfg(feature = "dev-control")]
 pub fn toggle_label(app: &AppHandle) -> Option<String> {
     app.try_state::<ToggleItem>()?.0.text().ok()
 }
 
-fn toggle_text(open: bool) -> &'static str {
-    if open { "Hide Shelf" } else { "Show Shelf" }
+fn toggle_text(open: bool, name: &str) -> String {
+    format!("{} {name}", if open { "Hide" } else { "Show" })
 }

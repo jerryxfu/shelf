@@ -1,0 +1,355 @@
+<!doctype html>
+<!--
+  Shelf: the Sift view, second design round (27 Nov 2026). A clickable mock-up, not code to copy.
+
+  Three directions side by side, for Jerry to choose from. The same in all three:
+  - The file's icon or preview starts the row. The fold arrow is at the right end.
+  - The older downloads are flipped: the bar first, the faded rows under it.
+  - Show in Finder is a magnifying glass, as in Safari's downloads list.
+  What differs:
+  - A, Quiet: one accent colour. The sure folder is a filled blue button.
+  - B, Course colours: each course folder keeps one colour (a dot, and a tint when it is the sure one).
+  - C, Bigger previews: two-line rows with a 32 point preview, one card per file, course colours as in B.
+
+  The file pictures are drawings that stand in for what the system gives. All names are made up.
+-->
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shelf: Sift view, design round 2</title>
+<style>
+  :root {
+    --page: #ececf0; --ink: #1d1d1f; --ink-2: #6e6e73;
+    --text: #1d1d1f; --text-2: #6e6e73; --line: rgb(0 0 0 / 12%);
+    --hover: rgb(0 0 0 / 6%); --press: rgb(0 0 0 / 12%); --fill: rgb(0 0 0 / 6%);
+    --card: rgb(255 255 255 / 58%); --material: rgb(246 246 248 / 80%);
+    --accent: #0071e3; --accent-soft: rgb(0 113 227 / 13%); --ok: #248a3d;
+    --desk: linear-gradient(135deg, #aebfe6, #e6c3d6 55%, #f2dbb8);
+    /* The course colours, in the order of the folders. */
+    --c0: #2fb350; --c1: #a550d8; --c2: #f08c00; --c3: #007aff; --c4: #f0366a;
+    --paper: #fff; --paper-line: rgb(0 0 0 / 24%);
+  }
+  :root[data-theme="dark"] {
+    --page: #161618; --ink: #f5f5f7; --ink-2: #a1a1a6;
+    --text: #f5f5f7; --text-2: #a1a1a6; --line: rgb(255 255 255 / 14%);
+    --hover: rgb(255 255 255 / 8%); --press: rgb(255 255 255 / 16%); --fill: rgb(255 255 255 / 10%);
+    --card: rgb(255 255 255 / 7%); --material: rgb(38 38 42 / 80%);
+    --accent: #0a84ff; --accent-soft: rgb(10 132 255 / 24%); --ok: #30d158;
+    --desk: linear-gradient(135deg, #1b2748, #3d2545 55%, #46331f);
+    --c0: #30d158; --c1: #bf5af2; --c2: #ff9f0a; --c3: #0a84ff; --c4: #ff375f;
+    --paper: #f2f2f4; --paper-line: rgb(0 0 0 / 40%);
+  }
+
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 20px 12px 40px; background: var(--page); color: var(--ink);
+    font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+  button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: default; }
+
+  .top { max-width: 1080px; margin: 0 auto 18px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 18px; }
+  .top h1 { margin: 0; font-size: 17px; font-weight: 600; }
+  .top p { margin: 0; color: var(--ink-2); flex: 1 1 260px; }
+  .seg { display: inline-flex; padding: 2px; border-radius: 8px; background: var(--fill); }
+  .seg button { padding: 3px 12px; border-radius: 6px; color: var(--ink-2); }
+  .seg button[aria-pressed="true"] { background: var(--paper); color: #1d1d1f; box-shadow: 0 0 0 .5px rgb(0 0 0 / 14%), 0 1px 2px rgb(0 0 0 / 14%); }
+
+  .stage { display: flex; flex-wrap: wrap; justify-content: center; gap: 26px 22px; }
+  .way { width: 344px; max-width: 100%; }
+  .way h2 { margin: 0 0 2px; font-size: 14px; font-weight: 600; }
+  .way > p { margin: 0 0 10px; color: var(--ink-2); min-height: 4.35em; }
+  .desk { padding: 24px 22px; border-radius: 18px; background: var(--desk); display: flex; justify-content: center; }
+
+  .notes { max-width: 720px; margin: 30px auto 0; }
+  .notes h2 { font-size: 14px; margin: 22px 0 6px; }
+  .notes ul { margin: 0; padding-left: 18px; }
+  .notes li { margin: 3px 0; }
+  .key { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; }
+
+  /* ---------- the panel ---------- */
+  .panel { position: relative; width: 300px; height: 380px; flex: none; display: flex; flex-direction: column;
+    overflow: hidden; border-radius: 12px; background: var(--material); color: var(--text);
+    -webkit-backdrop-filter: blur(30px) saturate(1.6); backdrop-filter: blur(30px) saturate(1.6);
+    box-shadow: 0 0 0 .5px var(--line), 0 14px 40px rgb(0 0 0 / 28%);
+    user-select: none; -webkit-user-select: none; }
+  .header { display: flex; align-items: center; gap: 4px; flex: none; height: 36px; padding: 0 8px;
+    border-bottom: 1px solid var(--line); }
+  .tab { display: flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 6px; color: var(--text-2); }
+  .tab.on { background: var(--hover); color: var(--text); font-weight: 600; }
+  .n { color: var(--text-2); font-weight: 400; font-variant-numeric: tabular-nums; }
+  .v-b .tab .n, .v-c .tab .n { min-width: 17px; padding: 0 5px; border-radius: 9px; background: var(--accent);
+    color: #fff; font-size: 11px; font-weight: 600; line-height: 17px; text-align: center; }
+
+  .ib { display: grid; place-items: center; flex: none; width: 22px; height: 22px; border-radius: 6px; color: var(--text-2); }
+  .ib:hover { background: var(--hover); color: var(--text); }
+  .ib:active { background: var(--press); }
+  .chev svg { transition: transform .12s; }
+  .file:not(.open) .chev svg { transform: rotate(-90deg); }
+
+  .list { flex: 1; min-height: 0; margin: 0; padding: 6px 6px 0; overflow-y: auto; list-style: none; }
+  .row { display: flex; align-items: center; gap: 2px; height: 32px; padding-left: 4px; }
+  .who { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; height: 100%; text-align: left; }
+  .pic { flex: none; width: 20px; height: 20px; display: block; }
+  .txt { display: flex; flex-direction: column; min-width: 0; }
+  .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .meta { display: none; color: var(--text-2); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .size { flex: none; padding: 0 4px; color: var(--text-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 1px 0 8px; padding-left: 32px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; flex: none; height: 24px; padding: 0 9px;
+    border-radius: 7px; background: var(--fill); font-size: 12px; }
+  .chip:hover { background: var(--press); }
+  .chip.plain { background: none; box-shadow: inset 0 0 0 .5px var(--line); }
+  .chip.plain:hover { background: var(--hover); }
+  .dot { display: none; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+  .v-b .dot, .v-c .dot { display: block; }
+
+  /* The sure folder. A: the one filled button. B and C: the course's own colour, as a tint and a ring. */
+  .v-a .chip.sure { background: var(--accent); color: #fff; font-weight: 500; }
+  .v-a .chip.sure:hover { filter: brightness(1.1); }
+  .v-b .chip.sure, .v-c .chip.sure { background: color-mix(in srgb, var(--c) 20%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 75%, transparent); font-weight: 500; }
+  .v-b .chip.sure:hover, .v-c .chip.sure:hover { background: color-mix(in srgb, var(--c) 32%, transparent); }
+
+  .done { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 2px 0 7px; color: var(--text-2); }
+  .done svg { flex: none; }
+  .done .ok { color: var(--ok); }
+  .done .name { flex: 1; min-width: 0; }
+  .to { display: inline-flex; align-items: center; gap: 5px; flex: none; max-width: 40%; color: var(--text); white-space: nowrap; }
+  .empty { padding: 18px 8px; color: var(--text-2); text-align: center; }
+  .more { padding: 8px 10px; color: var(--text-2); font-size: 12px; }
+
+  /* C: two-line rows, a bigger preview, one card per file. */
+  .v-c .file, .v-c .done { margin-bottom: 6px; border-radius: 10px; background: var(--card); box-shadow: 0 0 0 .5px var(--line); }
+  .v-c .row { height: 46px; padding: 0 4px 0 7px; }
+  .v-c .pic { width: 32px; height: 32px; }
+  .v-c .name { font-weight: 500; }
+  .v-c .meta { display: block; }
+  .v-c .size { display: none; }
+  .v-c .chips { margin: 0; padding: 0 8px 8px; }
+  .v-c .done { height: 34px; padding-left: 9px; }
+
+  /* The older downloads, flipped: the bar first, the faded rows under it. The whole strip is the button. */
+  .strip { flex: none; height: 92px; overflow: hidden; border-top: 1px solid var(--line); }
+  .strip:hover .bar { background: var(--hover); }
+  .bar { display: flex; align-items: center; width: 100%; height: 30px; padding: 0 10px 0 12px; color: var(--text-2);
+    font-size: 12px; font-weight: 500; }
+  .bar span { flex: 1; text-align: left; }
+  .peek { margin: 0; padding: 2px 6px 0; list-style: none; pointer-events: none;
+    -webkit-mask-image: linear-gradient(to bottom, #000, transparent 88%); mask-image: linear-gradient(to bottom, #000, transparent 88%); }
+  .v-c .strip { height: 100px; }
+  .v-c .peek { padding-top: 4px; }
+
+  .sheet { position: absolute; inset: 36px 0 0; display: flex; flex-direction: column; background: var(--material);
+    -webkit-backdrop-filter: blur(30px); backdrop-filter: blur(30px);
+    transform: translateY(100%); visibility: hidden; transition: transform .22s ease-out, visibility 0s .22s; }
+  .sheet.up { transform: none; visibility: visible; transition: transform .22s ease-out; }
+  .sheet-head { display: flex; align-items: center; gap: 6px; flex: none; height: 36px; padding: 0 6px 0 12px;
+    border-bottom: 1px solid var(--line); color: var(--text-2); font-size: 12px; font-weight: 500; }
+  .sheet-head span { flex: 1; }
+  .sheet .list { padding-bottom: 6px; }
+
+  .toast { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); padding: 5px 11px; border-radius: 9px;
+    background: rgb(40 40 44 / 92%); color: #fff; font-size: 12px; white-space: nowrap; opacity: 0; pointer-events: none;
+    transition: opacity .15s; }
+  .toast.on { opacity: 1; }
+
+  @media (prefers-reduced-motion: reduce) { .sheet, .sheet.up, .chev svg { transition: none; } }
+</style>
+</head>
+<body>
+
+<div class="top">
+  <h1>Sift view, design round 2</h1>
+  <p>Three directions. Each panel is live: unfold a row, file it, Undo, Skip, pull up the older downloads.</p>
+  <span class="seg" id="theme">
+    <button data-theme="light" aria-pressed="true">Light</button>
+    <button data-theme="dark" aria-pressed="false">Dark</button>
+  </span>
+</div>
+
+<div class="stage">
+  <section class="way">
+    <h2>A. Quiet</h2>
+    <p>One accent colour. The sure folder is the only filled blue button. The other folders are soft grey buttons, so they read as buttons.</p>
+    <div class="desk"><div class="panel v-a" data-way="a"></div></div>
+  </section>
+  <section class="way">
+    <h2>B. Course colours</h2>
+    <p>Each course keeps one colour. A dot on its button, a tint when it is the sure one, and the same dot after filing.</p>
+    <div class="desk"><div class="panel v-b" data-way="b"></div></div>
+  </section>
+  <section class="way">
+    <h2>C. Bigger previews</h2>
+    <p>Two-line rows as in Safari's downloads list, a preview big enough to read, one card per file. Colours as in B. Fewer files fit.</p>
+    <div class="desk"><div class="panel v-c" data-way="c"></div></div>
+  </section>
+</div>
+
+<div class="notes">
+  <h2>The same in all three</h2>
+  <ul>
+    <li><b>The file's picture starts the row.</b> Here they are drawings. In the app they come from the system: the first page of a PDF, the picture itself, the app's icon for a Word or PowerPoint file.</li>
+    <li><b>The fold arrow is at the right end.</b> A click on the picture or the name folds and unfolds too.</li>
+    <li><b>Older downloads are flipped:</b> the bar first, the faded rows under it. A click anywhere on the strip pulls them up. The bar's words stay at the same spot in the sheet's header.</li>
+    <li><b>Show in Finder is a magnifying glass,</b> as in Safari's downloads list. A folder icon now sits too close to "a course folder".</li>
+    <li><b>Folder buttons are filled,</b> not outlined. Undo and Skip all stay outlined: they are the quiet ones.</li>
+  </ul>
+  <h2>What a colour means</h2>
+  <ul>
+    <li><span class="key" style="background: var(--accent)"></span>Blue: what Shelf is sure of (A), and the number of new files (B, C).</li>
+    <li><span class="key" style="background: var(--ok)"></span>Green: done.</li>
+    <li><span class="key" style="background: #b25000"></span>Orange: the line that says a move did not work (not shown here).</li>
+    <li><span class="key" style="background: var(--c0)"></span><span class="key" style="background: var(--c1)"></span><span class="key" style="background: var(--c2)"></span><span class="key" style="background: var(--c3)"></span><span class="key" style="background: var(--c4)"></span>In B and C: one colour per course folder, given in alphabetical order.</li>
+  </ul>
+</div>
+
+<script>
+  // Made-up data. In the app the course folders are read from the disk.
+  const FOLDERS = ['Chimie', 'English', 'Histoire', 'Physique', 'Travail de session'];
+  const FILES = [
+    {n: 'Physique - labo 3.pdf', s: '1.2 MB', kind: 'PDF', when: '10:42', pic: 'pdf0', m: 'Physique'},
+    {n: 'scan_0042.pdf', s: '640 KB', kind: 'PDF', when: '10:15', pic: 'pdf1'},
+    {n: 'diapos histoire ch4.pptx', s: '5.8 MB', kind: 'PowerPoint', when: '09:31', pic: 'ppt', m: 'Histoire'},
+    {n: 'IMG_2291.png', s: '2.4 MB', kind: 'Image', when: '08:02', pic: 'img'},
+    {n: 'Chimie_devoir4.pdf', s: '310 KB', kind: 'PDF', when: '21 Nov', pic: 'pdf2', m: 'Chimie', old: true},
+    {n: 'installer_4.2.dmg', s: '88 MB', kind: 'Disk image', when: '19 Nov', pic: 'dmg', old: true},
+    {n: 'essay draft v2.docx', s: '48 KB', kind: 'Word', when: '14 Nov', pic: 'doc', old: true},
+  ];
+
+  const glyph = (d, s) => '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+    'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
+  const G = {
+    x: s => glyph('<path d="M18 6 6 18M6 6l12 12"/>', s),
+    find: s => glyph('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/>', s),
+    down: s => glyph('<path d="m6 9 6 6 6-6"/>', s),
+    up: s => glyph('<path d="m18 15-6-6-6 6"/>', s),
+    check: s => glyph('<path d="M20 6 9 17l-5-5"/>', s),
+    arrow: s => glyph('<path d="M5 12h14M13 6l6 6-6 6"/>', s),
+  };
+
+  // Drawings that stand in for the system's icon or Quick Look preview.
+  const page = inner => '<rect x="5.5" y="1.5" width="21" height="29" rx="1.5" fill="var(--paper)" stroke="var(--paper-line)"/>' + inner;
+  const lines = (ys, w) => ys.map(y => '<rect x="8.5" y="' + y + '" width="' + w + '" height="1.3" fill="#b4b4ba"/>').join('');
+  const badge = (colour, letter, art) =>
+    '<rect x="8.5" y="1.5" width="20" height="25" rx="3" fill="var(--paper)" stroke="var(--paper-line)"/>' + art +
+    '<rect x="2" y="15" width="15" height="15" rx="3.5" fill="' + colour + '"/>' +
+    '<text x="9.5" y="26.6" font-size="11.5" font-weight="700" fill="#fff" text-anchor="middle" font-family="-apple-system, Segoe UI, sans-serif">' + letter + '</text>';
+  const PICS = {
+    pdf0: page('<rect x="8.5" y="5" width="11" height="2.4" fill="#3a3a3c"/>' + lines([10, 13], 15) +
+      '<rect x="8.5" y="17" width="15" height="9" fill="#d5e6ff"/><path d="m9.5 24.5 4-4 3 2.5 5.5-5" fill="none" stroke="#2f7cf6" stroke-width="1.3"/>'),
+    pdf1: '<rect x="5.5" y="1.5" width="21" height="29" rx="1.5" fill="#ebe7dc" stroke="var(--paper-line)"/>' +
+      '<g transform="rotate(-2 16 16)">' + lines([6, 9, 12, 15, 18, 21, 24], 14).replaceAll('#b4b4ba', '#8d877a') + '</g>',
+    pdf2: page('<rect x="5.5" y="1.5" width="21" height="6" fill="#d94b4b"/>' + lines([11, 14, 17, 20, 23, 26], 15)),
+    img: '<rect x="2.5" y="5.5" width="27" height="21" rx="2.5" fill="#8cc4ff"/><circle cx="22" cy="12" r="3" fill="#ffd55c"/>' +
+      '<path d="M2.5 24 10 15l6 6 4-3.5 9.5 8V24a2.5 2.5 0 0 1-2.5 2.5H5A2.5 2.5 0 0 1 2.5 24Z" fill="#2f8f63"/>' +
+      '<rect x="2.5" y="5.5" width="27" height="21" rx="2.5" fill="none" stroke="var(--paper-line)"/>',
+    ppt: badge('#c8421f', 'P', '<circle cx="19.5" cy="10" r="5.5" fill="#ff9a6b"/><path d="M19.5 10V4.5a5.5 5.5 0 0 1 5.5 5.5Z" fill="#e2572e"/>'),
+    doc: badge('#1b5dc4', 'W', '<rect x="13" y="5.5" width="11" height="4" fill="#5cb5ff"/><rect x="13" y="10.5" width="11" height="4" fill="#2f86f0"/>'),
+    dmg: '<path d="M7.5 1.5h12l6 6v21.5a1.5 1.5 0 0 1-1.5 1.5H7.5A1.5 1.5 0 0 1 6 29V3a1.5 1.5 0 0 1 1.5-1.5Z" fill="var(--paper)" stroke="var(--paper-line)"/>' +
+      '<path d="M16 12v8m-3.5-3.5L16 20l3.5-3.5M11 23.5h10" fill="none" stroke="#9a9aa0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
+  };
+  const pic = name => '<svg class="pic" viewBox="0 0 32 32" aria-hidden="true">' + PICS[name] + '</svg>';
+
+  function mount(panel) {
+    const files = FILES.map(f => ({...f}));
+    let more = 209, sheetUp = false, toastTimer;
+
+    panel.innerHTML =
+      '<div class="header"><span class="tab">Shelf</span><span class="tab on">Sift <span class="n" data-el="count"></span></span>' +
+      '<span class="ib" style="margin-left: auto">' + G.x(14) + '</span></div>' +
+      '<ul class="list" data-el="fresh"></ul>' +
+      '<div class="strip" data-el="strip" data-act="up" title="Show the older downloads">' +
+      '<button class="bar"><span data-el="bar"></span>' + G.up(14) + '</button><ul class="peek" data-el="peek"></ul></div>' +
+      '<div class="sheet" data-el="sheet"><div class="sheet-head"><span data-el="head"></span>' +
+      '<button class="chip plain" data-act="skipall" title="Leave them all where they are, and do not show them again">Skip all</button>' +
+      '<button class="ib" data-act="down" title="Close">' + G.down(14) + '</button></div>' +
+      '<ul class="list" data-el="older"></ul></div>' +
+      '<div class="toast" data-el="toast"></div>';
+    const el = name => panel.querySelector('[data-el="' + name + '"]');
+
+    const dot = folder => '<span class="dot" style="--c: var(--c' + FOLDERS.indexOf(folder) + ')"></span>';
+    const isOpen = f => f.open ?? Boolean(f.m);
+
+    function row(f, i, peek) {
+      if (f.to) {
+        return '<li class="done"><span class="ok">' + G.check(15) + '</span><span class="name">' + f.n + '</span>' + G.arrow(13) +
+          '<span class="to">' + dot(f.to) + f.to + '</span><button class="chip plain" data-act="undo" data-i="' + i + '">Undo</button></li>';
+      }
+      const open = !peek && isOpen(f);
+      // The folder named in the file's name comes first.
+      const order = FOLDERS.filter(x => x === f.m).concat(FOLDERS.filter(x => x !== f.m));
+      const chips = !open ? '' : '<div class="chips">' + order.map(x =>
+        '<button class="chip' + (x === f.m ? ' sure' : '') + '" style="--c: var(--c' + FOLDERS.indexOf(x) + ')" data-act="file" data-i="' + i +
+        '" data-f="' + x + '" title="Move to Session 3 / ' + x + '">' + dot(x) + x + '</button>').join('') + '</div>';
+      return '<li class="file' + (open ? ' open' : '') + '"><div class="row">' +
+        '<button class="who" data-act="fold" data-i="' + i + '">' + pic(f.pic) +
+        '<span class="txt"><span class="name">' + f.n + '</span><span class="meta">' + f.kind + ' · ' + f.s + ' · ' + f.when + '</span></span></button>' +
+        '<span class="size">' + f.s + '</span>' +
+        '<button class="ib" data-act="skip" data-i="' + i + '" title="Skip (the file stays where it is)">' + G.x(13) + '</button>' +
+        '<button class="ib" data-act="show" data-i="' + i + '" title="Show in Finder">' + G.find(13) + '</button>' +
+        '<button class="ib chev" data-act="fold" data-i="' + i + '" title="' + (open ? 'Hide' : 'Show') + ' the folders">' + G.down(14) + '</button>' +
+        '</div>' + chips + '</li>';
+    }
+
+    function render() {
+      let fresh = '', older = '', peek = '', waiting = 0, olderLeft = 0, olderRows = 0;
+      files.forEach((f, i) => {
+        if (f.gone) return;
+        if (f.old) {
+          older += row(f, i);
+          olderRows += 1;
+          if (!f.to) { olderLeft += 1; if (olderLeft <= 3) peek += row(f, i, true); }
+        } else {
+          fresh += row(f, i);
+          if (!f.to) waiting += 1;
+        }
+      });
+      const total = more + olderLeft;
+      if (olderRows + more === 0) sheetUp = false;
+      el('count').textContent = waiting || '';
+      el('fresh').innerHTML = fresh || '<li class="empty">Nothing new to sort</li>';
+      el('peek').innerHTML = peek;
+      el('older').innerHTML = older + (more ? '<li class="more">and ' + more + ' more</li>' : '');
+      el('bar').textContent = el('head').textContent = 'Older downloads · ' + total;
+      el('strip').hidden = total === 0;
+      el('sheet').classList.toggle('up', sheetUp);
+    }
+
+    function toast(text) {
+      const t = el('toast');
+      t.textContent = text;
+      t.classList.add('on');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => t.classList.remove('on'), 1400);
+    }
+
+    panel.addEventListener('click', event => {
+      const target = event.target.closest('[data-act]');
+      if (!target || !panel.contains(target)) return;
+      const f = files[target.dataset.i];
+      switch (target.dataset.act) {
+        case 'fold': f.open = !isOpen(f); break;
+        case 'file': f.to = target.dataset.f; break;
+        case 'undo': delete f.to; break;
+        case 'skip': f.gone = true; break;
+        case 'show': toast('Finder opens with this file selected'); return;
+        case 'up': sheetUp = true; break;
+        case 'down': sheetUp = false; break;
+        case 'skipall': files.forEach(x => { if (x.old && !x.to) x.gone = true; }); more = 0; sheetUp = false; break;
+      }
+      render();
+    });
+    render();
+  }
+
+  document.querySelectorAll('.panel').forEach(mount);
+
+  document.getElementById('theme').addEventListener('click', event => {
+    const chosen = event.target.dataset.theme;
+    if (!chosen) return;
+    document.documentElement.dataset.theme = chosen;
+    document.querySelectorAll('#theme button').forEach(b => b.setAttribute('aria-pressed', String(b === event.target)));
+  });
+</script>
+</body>
+</html>

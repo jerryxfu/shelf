@@ -1,0 +1,650 @@
+<!doctype html>
+<!--
+  Shelf: the settings window, first design round (28 Nov 2026). A clickable mock-up, not code to copy.
+
+  What it proposes:
+  - A window of its own, not a view in the panel: the panel does not take focus, so typing in it is awkward.
+  - Two ways in: "Settings…" in the tray menu, and a gear in the panel's header. Both are drawn on the left.
+  - Three pages in a sidebar: General (modules, theme), Sift (folders, watched folder, hidden files), Storage
+    (Shelf's own files, with their size and a button to clear). A later module gets a page of its own.
+  - No Save button: a change is kept at once. Turning a module on or off asks for a restart.
+  - The window wears the panel's theme, so a click on a theme shows it at once.
+
+  On the Sift page:
+  - One card per line of the list. "This folder" or "Folders inside" is chosen on the card.
+  - A folder by itself has a name that can be changed, and keywords.
+  - The folders found inside a folder are drawn as the buttons they will be, in their colours. A click on one opens
+    its keywords.
+  - The arrows change the order. The order is the order of the buttons, and of the colours.
+  - A folder can be dropped on the list or on the watched folder. Drop a real one from Finder to try: the page
+    only reads its name and the names of the folders in it, and keeps nothing.
+
+  A folder on the list that is not there (tick "A folder that is gone"):
+  - Its card says so, in orange, and Sift passes over it.
+  - The gear in the panel gets an orange dot, and so does "Sift" in the sidebar. The dot is all the panel shows:
+    the sentence and the path are in this window, where the line can be fixed.
+
+  "Add folder…" picks a made-up folder here. In the app it opens the system's own folder picker.
+  All names are made up.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Shelf: settings window, design round 1</title>
+<style>
+  .stage {
+    --text: #1d1d1f; --text-2: #6e6e73; --row-hover: rgb(0 0 0 / 6%); --press: rgb(0 0 0 / 12%);
+    --line: rgb(0 0 0 / 12%); --fill: rgb(0 0 0 / 6%); --card: rgb(255 255 255 / 58%);
+    --accent: #0071e3; --accent-soft: rgb(0 113 227 / 14%); --ok: #248a3d; --warn: #b25000;
+    --folder-0: #2fb350; --folder-1: #a550d8; --folder-2: #f08c00; --folder-3: #007aff;
+    --folder-4: #f0366a; --folder-5: #1aa5b8; --folder-6: #5856d6; --folder-7: #a2845e;
+    --material: rgb(246 246 248 / 82%); --side: rgb(0 0 0 / 4%); --knob: #fff;
+    --backdrop: linear-gradient(135deg, #b9c7e6, #e3c9d6 55%, #f0d9bd);
+    color-scheme: light;
+  }
+  .stage[data-scheme="dark"] {
+    --text: #f5f5f7; --text-2: #a1a1a6; --row-hover: rgb(255 255 255 / 8%); --press: rgb(255 255 255 / 16%);
+    --line: rgb(255 255 255 / 14%); --fill: rgb(255 255 255 / 10%); --card: rgb(255 255 255 / 7%);
+    --accent: #0a84ff; --accent-soft: rgb(10 132 255 / 24%); --ok: #30d158; --warn: #ff9f0a;
+    --folder-0: #30d158; --folder-1: #bf5af2; --folder-2: #ff9f0a; --folder-3: #0a84ff;
+    --folder-4: #ff375f; --folder-5: #40c8e0; --folder-6: #7d7aff; --folder-7: #ac8e68;
+    --material: rgb(40 40 42 / 84%); --side: rgb(255 255 255 / 4%); --knob: #e9e9ee;
+    color-scheme: dark;
+  }
+  /* On a mesh the grey text is a share of black or white, as in the panel (themes.scss). */
+  .stage:not([data-theme="system"]) {
+    --text-2: rgb(0 0 0 / 62%); --line: rgb(0 0 0 / 13%); --fill: rgb(0 0 0 / 7%); --card: rgb(255 255 255 / 50%);
+  }
+  .stage:not([data-theme="system"])[data-scheme="dark"] {
+    --text-2: rgb(255 255 255 / 68%); --line: rgb(255 255 255 / 14%); --fill: rgb(255 255 255 / 12%);
+    --card: rgb(255 255 255 / 9%);
+  }
+  .stage[data-mode="dark"] { --backdrop: linear-gradient(135deg, #1b2440, #33223a 55%, #3d2c22); }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; cursor: default; }
+  button, input { font: inherit; color: inherit; }
+  button { cursor: default; }
+  [hidden] { display: none !important; }
+  svg { flex: none; }
+
+  .stage { min-height: 100%; padding: 22px 26px 40px; background: var(--backdrop); color: #1d1d1f; }
+  .stage[data-mode="dark"] { color: #f5f5f7; }
+  .top { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; max-width: 960px; margin: 0 auto 18px; }
+  .top h1 { margin: 0; font-size: 15px; font-weight: 600; }
+  .top p { margin: 0; opacity: 0.72; }
+  .top .spacer { flex: 1; }
+  .demo { display: inline-flex; align-items: center; gap: 6px; opacity: 0.9; }
+  .layout { display: flex; gap: 26px; align-items: flex-start; justify-content: center; flex-wrap: wrap; }
+  .ways { width: 250px; display: flex; flex-direction: column; gap: 18px; }
+  .ways h2, .caption { margin: 0 0 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.02em; opacity: 0.66; }
+  .caption { max-width: 640px; margin: 10px auto 0; font-weight: 400; font-size: 12px; text-align: center; }
+
+  /* Everything Shelf draws takes the theme's colours. */
+  .menu, .mini, .win { color: var(--text); }
+
+  /* The tray menu, as macOS draws one. */
+  .menu { width: 190px; padding: 5px; border-radius: 9px; background: var(--material);
+    backdrop-filter: blur(24px); box-shadow: 0 0 0 0.5px var(--line), 0 10px 30px rgb(0 0 0 / 22%); }
+  .menu button { display: flex; width: 100%; padding: 3px 9px; border: 0; border-radius: 5px; background: none;
+    text-align: left; }
+  .menu button span { flex: 1; }
+  .menu button kbd { font: inherit; color: var(--text-2); }
+  .menu button:hover { background: var(--accent); color: #fff; }
+  .menu button:hover kbd { color: #fff; }
+  .menu hr { height: 1px; margin: 5px 9px; border: 0; background: var(--line); }
+
+  /* The top of the panel, with the gear. */
+  .mini { width: 250px; border-radius: 12px; overflow: hidden; background: var(--mesh);
+    box-shadow: 0 0 0 0.5px var(--line), 0 10px 30px rgb(0 0 0 / 22%); }
+  .mini_head { display: flex; align-items: center; gap: 4px; height: 36px; padding: 0 8px 0 8px;
+    border-bottom: 1px solid var(--line); }
+  .mini_tab { padding: 3px 8px; border-radius: 6px; color: var(--text-2); }
+  .mini_tab--on { background: var(--row-hover); color: var(--text); font-weight: 600; }
+  .mini_count { margin-left: 5px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: #fff;
+    font-size: 11px; font-weight: 600; line-height: 17px; display: inline-block; }
+  .mini_body { height: 46px; display: grid; place-items: center; color: var(--text-2); font-size: 12px; }
+  .icon_button { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0;
+    border-radius: 6px; background: none; color: var(--text-2); }
+  .icon_button:hover { background: var(--row-hover); color: var(--text); }
+  .icon_button--pulse { color: var(--accent); background: var(--accent-soft); }
+  /* Something in the settings needs a look: a folder on the list is not there. */
+  .icon_button { position: relative; }
+  .badge { position: absolute; top: 1px; right: 0; width: 7px; height: 7px; border-radius: 50%;
+    background: var(--warn); }
+  .nav_dot { flex: none; width: 7px; height: 7px; margin-right: 2px; border-radius: 50%; background: var(--warn); }
+
+  /* The window. */
+  .win { display: flex; width: 640px; height: 480px; border-radius: 12px; overflow: hidden; background: var(--mesh);
+    backdrop-filter: blur(30px); box-shadow: 0 0 0 0.5px var(--line), 0 22px 60px rgb(0 0 0 / 30%);
+    user-select: none; -webkit-user-select: none; }
+  .win--closed { visibility: hidden; }
+  .side { width: 158px; flex: none; padding: 0 8px 10px; background: var(--side); border-right: 1px solid var(--line); }
+  .lights { display: flex; gap: 8px; height: 44px; align-items: center; padding-left: 6px; }
+  .lights button { width: 12px; height: 12px; padding: 0; border: 0; border-radius: 50%; background: #c9c9cd; }
+  .lights button:first-child { background: #ff5f57; }
+  .stage[data-scheme="dark"] .lights button:not(:first-child) { background: #5a5a5f; }
+  .nav { display: flex; align-items: center; gap: 8px; width: 100%; height: 28px; padding: 0 8px; border: 0;
+    border-radius: 7px; background: none; text-align: left; }
+  .nav:hover { background: var(--row-hover); }
+  .nav[aria-current="page"] { background: var(--press); font-weight: 600; }
+  .nav span { flex: 1; }
+  .nav small { color: var(--text-2); font-size: 11px; font-weight: 400; }
+  .nav--off { color: var(--text-2); }
+  .side_group { margin: 12px 8px 4px; color: var(--text-2); font-size: 11px; font-weight: 600; }
+
+  .page { flex: 1; min-width: 0; padding: 0 20px 20px; overflow-y: auto; }
+  .page h2 { height: 44px; margin: 0; display: flex; align-items: center; font-size: 15px; font-weight: 600; }
+  .sect { display: flex; align-items: center; gap: 8px; margin: 16px 0 6px; }
+  .sect:first-of-type { margin-top: 2px; }
+  .sect h3 { flex: 1; margin: 0; font-size: 13px; font-weight: 600; }
+  .sect h3 small { margin-left: 6px; color: var(--text-2); font-size: 12px; font-weight: 400; }
+  .hint { margin: 6px 2px 0; color: var(--text-2); font-size: 12px; }
+  .card { border-radius: 10px; background: var(--card); box-shadow: 0 0 0 0.5px var(--line); }
+  .line { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 6px 10px 6px 12px; }
+  .line + .line { border-top: 1px solid var(--line); }
+  .line_text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
+  .line_text small, .path { color: var(--text-2); font-size: 11px; overflow: hidden; text-overflow: ellipsis;
+    white-space: nowrap; }
+  /* A long path keeps its end, which is the part that says something. */
+  .path { direction: rtl; text-align: left; }
+  .line--note { min-height: 0; padding: 8px 12px; color: var(--text-2); font-size: 12px; }
+  .line--warn { color: var(--warn); }
+
+  .btn { display: inline-flex; align-items: center; gap: 5px; flex: none; height: 24px; padding: 0 10px; border: 0;
+    border-radius: 6px; background: var(--fill); white-space: nowrap; }
+  .btn:hover { background: var(--press); }
+  .btn--plain { background: none; box-shadow: inset 0 0 0 0.5px var(--line); }
+  .btn--plain:hover { background: var(--row-hover); }
+  .btn--danger { background: var(--warn); color: #fff; }
+  .btn--danger:hover { background: var(--warn); filter: brightness(1.08); }
+
+  .switch { position: relative; flex: none; width: 32px; height: 19px; padding: 0; border: 0; border-radius: 10px;
+    background: var(--press); transition: background 0.15s; }
+  .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 15px; height: 15px; border-radius: 50%;
+    background: var(--knob); box-shadow: 0 1px 2px rgb(0 0 0 / 30%); transition: transform 0.15s; }
+  .switch[aria-checked="true"] { background: var(--accent); }
+  .switch[aria-checked="true"]::after { transform: translateX(13px); }
+
+  .seg { display: inline-flex; flex: none; padding: 2px; border-radius: 7px; background: var(--fill); }
+  .seg button { height: 22px; padding: 0 10px; border: 0; border-radius: 5px; background: none; color: var(--text-2);
+    white-space: nowrap; }
+  .seg button:hover { color: var(--text); }
+  .seg button[aria-pressed="true"] { background: var(--card); color: var(--text); font-weight: 500;
+    box-shadow: 0 0 0 0.5px var(--line), 0 1px 2px rgb(0 0 0 / 12%); }
+  .stage[data-scheme="dark"] .seg button[aria-pressed="true"] { background: rgb(255 255 255 / 18%); }
+  .seg--small button { height: 20px; padding: 0 7px; font-size: 11px; }
+
+  /* The theme pickers. */
+  .swatches { display: flex; gap: 10px; flex-wrap: wrap; padding: 10px 12px 8px; }
+  .swatch { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 0; border: 0;
+    background: none; color: var(--text-2); font-size: 11px; }
+  .swatch i { display: block; width: 56px; height: 38px; border-radius: 8px;
+    box-shadow: 0 0 0 0.5px var(--line), 0 1px 3px rgb(0 0 0 / 14%); }
+  .swatch[aria-pressed="true"] { color: var(--text); font-weight: 600; }
+  .swatch[aria-pressed="true"] i { box-shadow: 0 0 0 2px var(--material), 0 0 0 4px var(--accent); }
+  .swatch_label { padding: 9px 12px 0; color: var(--text-2); font-size: 12px; }
+  .swatch_label b { color: var(--text); font-weight: 500; }
+
+  /* The list of folders. */
+  .list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px;
+    border-radius: 12px; outline: 2px solid transparent; outline-offset: 4px; transition: outline-color 0.12s; }
+  .drop--over { outline-color: var(--accent); background: var(--accent-soft); }
+  .src_head { display: flex; align-items: center; gap: 9px; padding: 8px 8px 0 11px; }
+  .src_icon { display: grid; place-items: center; width: 22px; color: var(--text-2); }
+  .src_text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
+  .src_name { width: 100%; padding: 0; border: 0; background: none; font-weight: 600; outline: none;
+    text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+  input.src_name { margin: -1px -4px; padding: 1px 4px; width: calc(100% + 8px); border-radius: 4px; cursor: text; }
+  input.src_name:hover { background: var(--row-hover); }
+  input.src_name:focus { background: var(--card); box-shadow: 0 0 0 2px var(--accent); }
+  .src_tools { display: flex; opacity: 0; transition: opacity 0.12s; }
+  .src:hover .src_tools, .src:focus-within .src_tools { opacity: 1; }
+  .src_body { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 7px 10px 9px 42px; }
+  .src_body--sub { margin: -2px 10px 9px 42px; padding: 6px 8px; border-radius: 8px; background: var(--fill); }
+  .src_label { margin-right: 3px; color: var(--text-2); font-size: 12px; }
+  .src--gone .src_name, .src--gone .src_icon { color: var(--warn); }
+  .chip { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border: 0;
+    border-radius: 6px; background: var(--fill); font-size: 12px; white-space: nowrap; }
+  button.chip:hover { background: var(--press); }
+  .chip[aria-expanded="true"] { background: color-mix(in srgb, var(--c) 20%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 75%, transparent); }
+  .chip small { color: var(--text-2); font-size: 11px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c); flex: none; }
+  .word { display: inline-flex; align-items: center; gap: 2px; height: 22px; padding: 0 3px 0 8px; border-radius: 11px;
+    background: var(--card); box-shadow: inset 0 0 0 0.5px var(--line); font-size: 12px; }
+  .word button { display: grid; place-items: center; width: 16px; height: 16px; padding: 0; border: 0;
+    border-radius: 50%; background: none; color: var(--text-2); }
+  .word button:hover { background: var(--press); color: var(--text); }
+  .add_word { height: 22px; padding: 0 8px; border: 0; border-radius: 11px; background: none; color: var(--text-2);
+    font-size: 12px; box-shadow: inset 0 0 0 0.5px var(--line); }
+  .add_word:hover { color: var(--text); background: var(--row-hover); }
+  input.add_word { width: 96px; color: var(--text); cursor: text; outline: none; box-shadow: 0 0 0 2px var(--accent);
+    background: var(--card); }
+  .empty { padding: 18px; text-align: center; color: var(--text-2); border: 1px dashed var(--line);
+    border-radius: 10px; }
+  .size { flex: none; color: var(--text-2); font-variant-numeric: tabular-nums; font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="stage" id="stage" data-mode="light" data-theme="dawn" data-scheme="light">
+  <div class="top">
+    <h1>Shelf: the settings window</h1>
+    <p>Design round 1. Everything in the window can be clicked.</p>
+    <span class="spacer"></span>
+    <span class="demo">The Mac is in
+      <span class="seg" id="mode"><button data-mode="light">Light</button><button data-mode="dark">Dark</button></span>
+    </span>
+    <label class="demo"><input type="checkbox" id="gone"> A folder that is gone</label>
+  </div>
+
+  <div class="layout">
+    <div class="ways">
+      <div>
+        <h2>WAY IN 1: THE TRAY MENU</h2>
+        <div class="menu">
+          <button><span>Show Shelf</span></button>
+          <hr>
+          <button data-open><span>Settings…</span><kbd>⌘,</kbd></button>
+          <hr>
+          <button><span>Quit Shelf</span></button>
+        </div>
+      </div>
+      <div>
+        <h2>WAY IN 2: A GEAR IN THE PANEL</h2>
+        <div class="mini">
+          <div class="mini_head">
+            <span class="mini_tab">Shelf</span>
+            <span class="mini_tab mini_tab--on">Sift<span class="mini_count">3</span></span>
+            <span style="flex:1"></span>
+            <button class="icon_button icon_button--pulse" data-open title="Settings" id="gear"></button>
+            <button class="icon_button" title="Hide" id="hide"></button>
+          </div>
+          <div class="mini_body">the rest of the panel</div>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div class="win" id="win">
+        <div class="side">
+          <div class="lights"><button title="Close" id="close"></button><button></button><button></button></div>
+          <div id="nav"></div>
+        </div>
+        <div class="page" id="page"></div>
+      </div>
+      <p class="caption" id="caption"></p>
+    </div>
+  </div>
+</div>
+
+<script>
+  // ---------- drawings ----------
+  const ICONS = {
+    general: '<line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/>',
+    sift: '<path d="M3 6h18"/><path d="M7 12h10"/><path d="M10 18h4"/>',
+    storage: '<line x1="22" x2="2" y1="12" y2="12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><line x1="6" x2="6.01" y1="16" y2="16"/><line x1="10" x2="10.01" y1="16" y2="16"/>',
+    gear: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
+    folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+    folders: '<path d="M20 17a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3.9a2 2 0 0 1-1.69-.9l-.81-1.2a2 2 0 0 0-1.67-.9H8a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2Z"/><path d="M2 8v11a2 2 0 0 0 2 2h14"/>',
+    gone: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+    x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+    plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+    up: '<path d="m18 15-6-6-6 6"/>',
+    down: '<path d="m6 9 6 6 6-6"/>',
+    check: '<path d="M20 6 9 17l-5-5"/>',
+  };
+  const icon = (name, size = 14, extra = "") => (
+    `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" `
+    + `stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ${extra}>${ICONS[name]}</svg>`
+  );
+  const esc = (text) => String(text).replace(/[&<>"]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+
+  // The themes, as in the panel (src/panel/themes.scss): a base, and five blobs (colour, x, y, from, to).
+  const MESH = {
+    dawn: ["hsl(324 41% 85%)", [["hsl(222 60% 78.5%)", 11, 2, 0, 79], ["hsl(36 70% 83%)", 91, 98, 0, 66], ["hsl(335 48% 85%)", 54, 52, 5, 59], ["hsl(243 52% 83.5%)", 10, 65, 0, 59], ["hsl(15 70% 86%)", 97, 28, 0, 48]]],
+    blush: ["hsl(333 56% 87%)", [["hsl(322.6 55.8% 85%)", 67.6, 82.4, 8.8, 72.8], ["hsl(345 59% 85.4%)", 58.4, 60.8, 14.6, 65.4], ["hsl(337.8 55% 84.2%)", 16.8, 17.8, 10.2, 77.4], ["hsl(322.6 53.4% 84%)", 23, 52.8, 3, 82.2], ["hsl(331 43.4% 79.6%)", 48.4, 55.4, 5.6, 76.4]]],
+    glacier: ["hsl(215 40% 85%)", [["hsl(211.4 36% 85.4%)", 67.6, 82.4, 8.8, 72.8], ["hsl(216.2 22.8% 89.6%)", 58.4, 60.8, 14.6, 65.4], ["hsl(215 25.6% 87.6%)", 16.8, 17.8, 10.2, 77.4], ["hsl(211.6 35.2% 84.4%)", 23, 52.8, 3, 82.2], ["hsl(214.2 23.4% 79.2%)", 48.4, 55.4, 5.6, 76.4]]],
+    latte: ["hsl(33 45% 72%)", [["hsl(33 43.4% 75.4%)", 67.6, 82.4, 8.8, 72.8], ["hsl(40 27.4% 79.6%)", 58.4, 60.8, 14.6, 65.4], ["hsl(38.4 31% 77.6%)", 16.8, 17.8, 10.2, 77.4], ["hsl(33 42.2% 74.4%)", 23, 52.8, 3, 82.2], ["hsl(36.2 28% 69.2%)", 48.4, 55.4, 5.6, 76.4]]],
+    dusk: ["hsl(272 27% 11%)", [["hsl(224 50% 25.5% / 88%)", 11, 2, 0, 79], ["hsl(31 40% 22% / 77%)", 91, 98, 0, 64], ["hsl(300 30% 21.5% / 57%)", 54, 52, 5, 59], ["hsl(243 40% 23.5% / 63%)", 10, 65, 0, 59], ["hsl(345 40% 20% / 53%)", 97, 28, 0, 48]]],
+    burgundy: ["hsl(352 46% 7%)", [["hsl(350.2 59% 26.4% / 55%)", 67.6, 82.4, 8.8, 72.8], ["hsl(351.4 58.4% 28% / 53%)", 58.4, 60.8, 14.6, 65.4], ["hsl(348.6 55.8% 22.8% / 48%)", 16.8, 17.8, 10.2, 77.4], ["hsl(351.8 58.4% 24.4% / 50%)", 23, 52.8, 3, 82.2], ["hsl(348.8 49.2% 20.4% / 45%)", 48.4, 55.4, 5.6, 76.4]]],
+  };
+  const THEMES = {light: ["system", "dawn", "blush", "glacier", "latte"], dark: ["system", "dusk", "burgundy"]};
+  const DARK = {dusk: true, burgundy: true};
+  const title = (name) => name[0].toUpperCase() + name.slice(1);
+  const meshOf = (name, mode) => {
+    if (name === "system") return mode === "dark" ? "rgb(40 40 42 / 84%)" : "rgb(246 246 248 / 82%)";
+    const [base, blobs] = MESH[name];
+    return blobs.map(([c, x, y, from, to]) => `radial-gradient(circle at ${x}% ${y}%, ${c} ${from}%, transparent ${to}%)`).join(", ") + ", " + base;
+  };
+
+  // ---------- what the window holds ----------
+  let nextId = 1;
+  const source = (path, inside, found, more = {}) => ({id: nextId++, path, inside, found, name: "", keywords: [], sub: {}, ...more});
+  const state = {
+    open: true,
+    page: "sift",
+    mode: "light",
+    theme: {light: "dawn", dark: "dusk"},
+    modules: {shelf: true, sift: true},
+    restart: false,
+    folders: [
+      source("~/School/Autumn 2026", true, ["Chimie", "English", "Histoire", "Math", "Physique"], {sub: {Physique: ["phys", "labo"]}}),
+      source("~/Documents/Taxes 2026", false, ["Receipts", "Slips"], {name: "Taxes", keywords: ["invoice", "receipt"]}),
+    ],
+    // Which keywords are open under a folder of folders: {id, name}. And where a keyword is being typed.
+    openSub: null,
+    typing: null,
+    watched: null,
+    hide: 30,
+    gone: false,
+    files: [
+      {id: "log", title: "Action log", file: "actions.jsonl", what: "Every move Sift made. Undo needs it.", size: 1557, detail: "8 moves", warn: "The 8 moves in it can no longer be undone. The files stay where they are."},
+      {id: "aside", title: "Files put aside", file: "sift-aside.json", what: "The downloads you skipped or hid.", size: 5307, detail: "2 skipped, 41 hidden", warn: "The 43 files it lists all show again in Sift."},
+      {id: "settings", title: "Settings", file: "settings.json", what: "Everything this window sets.", size: 412, keep: true},
+    ],
+    asking: null,
+  };
+  // What "Add folder…" picks, one after the other.
+  const POOL = [
+    ["~/Documents/Recipes", ["Desserts", "Soups"]],
+    ["~/Work/Lab reports", ["2025", "2026"]],
+    ["~/Music/Scores", ["Piano", "Choir"]],
+    ["~/Documents/Manuals", []],
+  ];
+  let picked = 0;
+
+  const last = (path) => path.split("/").filter(Boolean).pop() ?? path;
+  const shown = (src) => (src.inside ? last(src.path) : src.name || last(src.path));
+  const size = (bytes) => (bytes === 0 ? "Empty" : bytes < 1000 ? `${bytes} bytes` : `${(bytes / 1000).toFixed(1)} KB`);
+  const isGone = (src) => state.gone && src === state.folders.find((s) => !s.inside);
+  /** The place of every button, to give each its colour: the list's order, as in the app. */
+  const places = () => {
+    const map = new Map();
+    let place = 0;
+    for (const src of state.folders) {
+      if (isGone(src)) continue;
+      if (src.inside) for (const name of src.found) map.set(`${src.id}/${name}`, place++);
+      else map.set(`${src.id}`, place++);
+    }
+    return map;
+  };
+  const colour = (place) => `var(--folder-${place % 8})`;
+
+  // ---------- the pages ----------
+  const words = (list, key, about) => (
+    list.map((word, i) => `<span class="word">${esc(word)}<button data-drop-word="${key}" data-i="${i}" title="Remove">${icon("x", 10)}</button></span>`).join("")
+    + (state.typing === key
+      ? `<input class="add_word" data-word-input="${key}" placeholder="a word" maxlength="24">`
+      : `<button class="add_word" data-type="${key}" title="${esc(about)}">+ keyword</button>`)
+  );
+
+  function folderCard(src, index, placeOf) {
+    const gone = isGone(src);
+    const kind = `<span class="seg seg--small" title="What Sift files into">
+        <button data-kind="${src.id}" data-inside="0" aria-pressed="${!src.inside}">This folder</button>
+        <button data-kind="${src.id}" data-inside="1" aria-pressed="${src.inside}">Folders inside</button></span>`;
+    const tools = `<span class="src_tools">
+        <button class="icon_button" data-move="${src.id}" data-by="-1" title="Move up" ${index === 0 ? "disabled" : ""}>${icon("up")}</button>
+        <button class="icon_button" data-move="${src.id}" data-by="1" title="Move down" ${index === state.folders.length - 1 ? "disabled" : ""}>${icon("down")}</button>
+        <button class="icon_button" data-remove="${src.id}" title="Take it off the list (the folder itself stays)">${icon("x")}</button></span>`;
+    const own = `--c:${colour(placeOf.get(`${src.id}`) ?? 0)}`;
+    const head = `<div class="src_head">
+        <span class="src_icon" style="${src.inside || gone ? "" : `color:${colour(placeOf.get(`${src.id}`) ?? 0)}`}">${icon(gone ? "gone" : src.inside ? "folders" : "folder", 17)}</span>
+        <span class="src_text">
+          ${src.inside
+            ? `<span class="src_name">${esc(last(src.path))}</span>`
+            : `<input class="src_name" data-name="${src.id}" value="${esc(src.name)}" placeholder="${esc(last(src.path))}" title="The name on its button. Click to change it." spellcheck="false">`}
+          <span class="path" title="${esc(src.path)}">&lrm;${esc(src.path)}</span>
+        </span>
+        ${kind}${tools}
+      </div>`;
+
+    let body;
+    if (gone) {
+      body = `<div class="src_body"><span class="src_label" style="color:var(--warn)">Not there any more. Sift passes over it until it is back.</span></div>`;
+    } else if (!src.inside) {
+      body = `<div class="src_body" style="${own}"><span class="src_label">Keywords</span>${words(src.keywords, `${src.id}`, "A file with this word in its name is offered this folder first")}</div>`;
+    } else if (src.found.length === 0) {
+      body = `<div class="src_body"><span class="src_label">No folders in it yet.</span></div>`;
+    } else {
+      const open = state.openSub?.id === src.id ? state.openSub.name : null;
+      body = `<div class="src_body">` + src.found.map((name) => {
+        const count = (src.sub[name] ?? []).length;
+        return `<button class="chip" style="--c:${colour(placeOf.get(`${src.id}/${name}`))}" data-sub="${src.id}" data-sub-name="${esc(name)}" aria-expanded="${open === name}" title="Keywords for ${esc(name)}"><span class="dot"></span>${esc(name)}${count ? `<small>${count}</small>` : ""}</button>`;
+      }).join("") + `</div>`;
+      if (open) {
+        body += `<div class="src_body src_body--sub"><span class="src_label">Keywords for ${esc(open)}</span>${words(src.sub[open] ?? [], `${src.id}/${open}`, "A file with this word in its name is offered this folder first")}</div>`;
+      }
+    }
+    return `<li class="card src ${gone ? "src--gone" : ""}">${head}${body}</li>`;
+  }
+
+  const pages = {
+    general: () => `
+      <h2>General</h2>
+      <div class="sect"><h3>Modules</h3></div>
+      <div class="card">
+        ${[["shelf", "Shelf", "Holds files until you do something with them"], ["sift", "Sift", "Files your downloads into your folders"]].map(([id, name, what]) => `
+          <div class="line"><span class="line_text"><span>${name}</span><small>${what}</small></span>
+            <button class="switch" role="switch" data-module="${id}" aria-checked="${state.modules[id]}" aria-label="${name}"></button></div>`).join("")}
+        ${state.restart ? `<div class="line line--note"><span class="line_text">This takes effect when Shelf starts again.</span><button class="btn" data-restart>Restart Shelf</button></div>` : ""}
+      </div>
+      <p class="hint">A module that is off starts nothing and shows nothing.</p>
+
+      <div class="sect"><h3>Theme</h3></div>
+      <div class="card">
+        ${["light", "dark"].map((mode) => `
+          <div class="swatch_label">When the Mac is in <b>${mode} mode</b>${mode === state.mode ? " (now)" : ""}</div>
+          <div class="swatches">${THEMES[mode].map((name) => `
+            <button class="swatch" data-theme-mode="${mode}" data-theme-name="${name}" aria-pressed="${state.theme[mode] === name}">
+              <i style="background:${meshOf(name, mode)}"></i>${title(name)}</button>`).join("")}</div>`).join("")}
+      </div>`,
+
+    sift: () => {
+      const placeOf = places();
+      const buttons = placeOf.size;
+      return `
+      <h2>Sift</h2>
+      <div class="sect"><h3>Folders<small>${buttons} button${buttons === 1 ? "" : "s"}, in this order</small></h3>
+        <button class="btn" data-add>${icon("plus", 12)}Add folder…</button></div>
+      <ul class="list" id="list" data-drop="list">
+        ${state.folders.length
+          ? state.folders.map((src, i) => folderCard(src, i, placeOf)).join("")
+          : `<li class="empty">No folder yet. Drop one here, or use Add folder…</li>`}
+      </ul>
+      <p class="hint">Drop a folder on the list to add it. A file with a keyword in its name is offered that folder first.</p>
+
+      <div class="sect"><h3>Watched folder</h3></div>
+      <div class="card" data-drop="watched" id="watched">
+        <div class="line"><span class="src_icon">${icon("folder", 17)}</span>
+          <span class="line_text"><span>${esc(state.watched ? last(state.watched) : "Downloads")}</span>
+            <small>${esc(state.watched ?? "~/Downloads")}. New files that arrive here show in Sift.</small></span>
+          ${state.watched ? `<button class="btn btn--plain" data-watch-reset>Use Downloads</button>` : ""}
+          <button class="btn" data-watch>Choose…</button></div>
+      </div>
+
+      <div class="sect"><h3>Hidden files</h3></div>
+      <div class="card">
+        <div class="line"><span class="line_text"><span>They come back after</span></span>
+          <span class="seg">${[[14, "14 days"], [30, "1 month"], [90, "3 months"], [0, "Never"]].map(([days, label]) => `<button data-hide="${days}" aria-pressed="${state.hide === days}">${label}</button>`).join("")}</span></div>
+      </div>`;
+    },
+
+    storage: () => {
+      const total = state.files.reduce((sum, file) => sum + file.size, 0);
+      return `
+      <h2>Storage</h2>
+      <div class="sect"><h3>Shelf's own files<small>${size(total)} in all</small></h3>
+        <button class="btn btn--plain" data-reveal>Show in Finder</button></div>
+      <div class="card">
+        ${state.files.map((file) => `
+          <div class="line"><span class="line_text"><span>${file.title}</span>
+              <small>${file.what}${file.size && file.detail ? ` ${file.detail}.` : ""}</small></span>
+            <span class="size">${size(file.size)}</span>
+            ${file.keep ? "" : `<button class="btn" data-ask="${file.id}" ${file.size ? "" : "disabled"}>Clear…</button>`}</div>
+          ${state.asking === file.id ? `<div class="line line--note line--warn"><span class="line_text">${file.warn}</span>
+            <button class="btn btn--plain" data-ask="">Cancel</button><button class="btn btn--danger" data-clear="${file.id}">Clear</button></div>` : ""}`).join("")}
+      </div>
+      <p class="hint">They are in ~/Library/Application Support/net.jerryxf.shelf. Nothing here touches your own files.</p>`;
+    },
+  };
+
+  // ---------- drawing ----------
+  const $ = (id) => document.getElementById(id);
+  // True while the page is drawn again. Some browsers say that a field lost the focus when it is only replaced.
+  let drawing = false;
+  function draw(focus) {
+    const stage = $("stage");
+    const name = state.theme[state.mode];
+    stage.dataset.mode = state.mode;
+    stage.dataset.theme = name;
+    stage.dataset.scheme = (name === "system" ? state.mode === "dark" : DARK[name]) ? "dark" : "light";
+    stage.style.setProperty("--mesh", meshOf(name, state.mode));
+    for (const button of $("mode").children) button.setAttribute("aria-pressed", button.dataset.mode === state.mode);
+
+    $("win").classList.toggle("win--closed", !state.open);
+    $("gear").classList.toggle("icon_button--pulse", !state.open);
+    $("gear").innerHTML = icon("gear", 14) + (state.gone ? '<i class="badge"></i>' : "");
+    $("gear").title = state.gone ? "Settings. A folder on Sift's list is not there." : "Settings";
+    $("nav").innerHTML = [["general", "General"], ["sift", "Sift"], ["storage", "Storage"]].map(([id, label]) => {
+      const off = id === "sift" && !state.modules.sift;
+      return `<button class="nav ${off ? "nav--off" : ""}" data-page="${id}" ${state.page === id ? 'aria-current="page"' : ""}>${icon(id, 15)}<span>${label}</span>${off ? "<small>off</small>" : ""}${id === "sift" && state.gone ? '<i class="nav_dot" title="A folder on the list is not there"></i>' : ""}</button>`;
+    }).join("");
+    const page = $("page");
+    const scroll = page.scrollTop;
+    drawing = true;
+    page.innerHTML = pages[state.page]();
+    drawing = false;
+    page.scrollTop = scroll;
+    $("caption").textContent = state.open
+      ? "640 by 480. The red button closes it. A change is kept at once: there is no Save button."
+      : "Closed. Open it again from the tray menu or from the gear.";
+    if (focus) page.querySelector(focus)?.focus();
+  }
+
+  const byId = (id) => state.folders.find((src) => src.id === Number(id));
+  /** The list of keywords a key names: "3" is the folder of line 3, "3/Physique" a folder found inside it. */
+  function wordsOf(key) {
+    const [id, ...rest] = key.split("/");
+    const src = byId(id);
+    if (!rest.length) return src.keywords;
+    const name = rest.join("/");
+    return (src.sub[name] ??= []);
+  }
+  function addWord(key, text) {
+    const word = text.trim();
+    const list = wordsOf(key);
+    if (word && !list.some((other) => other.toLowerCase() === word.toLowerCase())) list.push(word);
+    return Boolean(word);
+  }
+  function addFolder(path, found, inside = false) {
+    state.folders.push(source(path, inside, found));
+  }
+
+  document.addEventListener("click", (event) => {
+    const el = event.target.closest("button, [data-open]");
+    if (!el || el.disabled) return;
+    const d = el.dataset;
+    if ("open" in d) { state.open = true; return draw(); }
+    if (el.id === "close") { state.open = false; return draw(); }
+    if (d.mode) { state.mode = d.mode; return draw(); }
+    if (d.page) { state.page = d.page; state.asking = null; state.typing = null; return draw(); }
+    if (d.module) { state.modules[d.module] = !state.modules[d.module]; state.restart = true; return draw(); }
+    if ("restart" in d) { state.restart = false; return draw(); }
+    if (d.themeMode) { state.theme[d.themeMode] = d.themeName; return draw(); }
+    if (d.kind) { byId(d.kind).inside = d.inside === "1"; state.openSub = null; state.typing = null; return draw(); }
+    if (d.move) {
+      const from = state.folders.indexOf(byId(d.move));
+      const to = from + Number(d.by);
+      state.folders.splice(to, 0, ...state.folders.splice(from, 1));
+      return draw();
+    }
+    if (d.remove) { state.folders = state.folders.filter((src) => src.id !== Number(d.remove)); return draw(); }
+    if ("add" in d) {
+      const [path, found] = POOL[picked++ % POOL.length];
+      addFolder(path, found);
+      draw();
+      return $("list").lastElementChild.scrollIntoView({block: "nearest", behavior: "smooth"});
+    }
+    if (d.sub) {
+      const same = state.openSub?.id === Number(d.sub) && state.openSub.name === d.subName;
+      state.openSub = same ? null : {id: Number(d.sub), name: d.subName};
+      state.typing = null;
+      return draw();
+    }
+    if (d.type) { state.typing = d.type; return draw(`[data-word-input="${CSS.escape(d.type)}"]`); }
+    if (d.dropWord) { wordsOf(d.dropWord).splice(Number(d.i), 1); return draw(); }
+    if ("watch" in d) { state.watched = "~/Desktop/Inbox"; return draw(); }
+    if ("watchReset" in d) { state.watched = null; return draw(); }
+    if (d.hide) { state.hide = Number(d.hide); return draw(); }
+    if ("ask" in d) { state.asking = d.ask || null; return draw(); }
+    if (d.clear) { state.files.find((file) => file.id === d.clear).size = 0; state.asking = null; return draw(); }
+  });
+
+  // A keyword: Enter keeps it and asks for the next one, Escape or a click elsewhere ends it.
+  document.addEventListener("keydown", (event) => {
+    const input = event.target.closest?.("[data-word-input]");
+    if (input && event.key === "Enter") {
+      const key = input.dataset.wordInput;
+      if (!addWord(key, input.value)) state.typing = null;
+      draw(`[data-word-input="${CSS.escape(key)}"]`);
+    } else if (input && event.key === "Escape") {
+      state.typing = null;
+      draw();
+    } else if (event.target.matches?.("input.src_name") && (event.key === "Enter" || event.key === "Escape")) {
+      event.target.blur();
+    }
+  });
+  document.addEventListener("focusout", (event) => {
+    const input = event.target.closest?.("[data-word-input]");
+    if (drawing || !input || state.typing !== input.dataset.wordInput) return;
+    addWord(input.dataset.wordInput, input.value);
+    state.typing = null;
+    // After the click that took the focus away has been heard.
+    setTimeout(() => draw(), 0);
+  });
+  document.addEventListener("input", (event) => {
+    if (event.target.dataset.name) byId(event.target.dataset.name).name = event.target.value.trim();
+  });
+  $("gone").addEventListener("change", (event) => { state.gone = event.target.checked; state.page = "sift"; draw(); });
+
+  // A folder dropped from Finder: on the list it is added, on the watched folder it becomes it.
+  const target = (event) => (state.page === "sift" ? event.target.closest?.("[data-drop]") : null);
+  let over = null;
+  const mark = (zone) => {
+    if (over === zone) return;
+    over?.classList.remove("drop--over");
+    over = zone;
+    over?.classList.add("drop--over");
+  };
+  document.addEventListener("dragover", (event) => { event.preventDefault(); mark(target(event)); });
+  document.addEventListener("dragleave", (event) => { if (!event.relatedTarget) mark(null); });
+  document.addEventListener("drop", (event) => {
+    event.preventDefault();
+    const zone = target(event);
+    mark(null);
+    if (!zone) return;
+    const entries = [...event.dataTransfer.items].map((item) => item.webkitGetAsEntry?.()).filter((entry) => entry?.isDirectory);
+    for (const entry of entries) {
+      const path = `…/${entry.name}`;
+      if (zone.dataset.drop === "watched") { state.watched = path; continue; }
+      const added = source(path, false, []);
+      state.folders.push(added);
+      // The names of the folders in it, for "Folders inside". Nothing else is read.
+      entry.createReader().readEntries((inside) => {
+        added.found = inside.filter((e) => e.isDirectory && !e.name.startsWith(".")).map((e) => e.name)
+          .sort((a, b) => a.localeCompare(b, undefined, {sensitivity: "base"}));
+        draw();
+      });
+    }
+    draw();
+  });
+
+  $("gear").innerHTML = icon("gear", 14);
+  $("hide").innerHTML = icon("x", 13);
+  draw();
+</script>
+</body>
+</html>

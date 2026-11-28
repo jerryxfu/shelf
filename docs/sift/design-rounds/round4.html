@@ -1,0 +1,512 @@
+<!doctype html>
+<!--
+  Shelf: the Sift view, fourth design round (27 Nov 2026). A clickable mock-up, not code to copy.
+
+  From Jerry's answer to round 3:
+  - The older downloads bar: a little less room above and under it.
+  - The file cards: a little more room inside.
+  - The mesh does not drift. It may come back later if it makes a difference.
+  - The waiting animations (the spinner and the Shimmer of Jerry's site) are agreed. They are not drawn again here.
+  - Themes: one for light mode and one for dark mode, "System" by default. Jerry's Light and Night are gone. Dawn and
+    Dusk are the two main ones, with a little more blue. Blush is more pastel.
+  - Two ways to lay out the folder buttons, side by side: one row that scrolls, with arrows (A), or the first row with
+    the others folded under it (B). In both, the folders are in the order of their score, best first.
+
+  The file pictures are drawings that stand in for what the system gives. All names are made up.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shelf: Sift view, design round 4</title>
+<style>
+  :root { color-scheme: light dark; --page: #ececf0; --ink: #1d1d1f; --ink-2: #6e6e73; --seg: rgb(0 0 0 / 7%); --seg-on: #fff; }
+  @media (prefers-color-scheme: dark) {
+    :root { --page: #161618; --ink: #f5f5f7; --ink-2: #a1a1a6; --seg: rgb(255 255 255 / 10%); --seg-on: #636366; }
+  }
+
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 20px 12px 40px; background: var(--page); color: var(--ink);
+    font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+  button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: default; }
+
+  .top { max-width: 720px; margin: 0 auto 18px; }
+  .top h1 { margin: 0 0 2px; font-size: 17px; font-weight: 600; }
+  .top p { margin: 0 0 12px; color: var(--ink-2); }
+  .tools { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 8px 12px; }
+  .tools label { color: var(--ink-2); }
+  .tools > span { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+  .seg { display: inline-flex; padding: 2px; border-radius: 8px; background: var(--seg); }
+  .seg button { padding: 3px 12px; border-radius: 6px; color: var(--ink-2); }
+  .seg button[aria-pressed="true"] { background: var(--seg-on); color: var(--ink); box-shadow: 0 0 0 .5px rgb(0 0 0 / 14%), 0 1px 2px rgb(0 0 0 / 14%); }
+  .swatches { display: flex; gap: 6px; }
+  .swatch { width: 24px; height: 24px; border-radius: 50%; box-shadow: inset 0 0 0 .5px rgb(0 0 0 / 30%); }
+  .swatch[aria-pressed="true"] { outline: 2px solid #0a84ff; outline-offset: 2px; }
+  .swatch.sys-light { background: linear-gradient(135deg, #fff, #dcdce2); }
+  .swatch.sys-dark { background: linear-gradient(135deg, #4a4a50, #1f1f23); }
+  .picked { color: var(--ink-2); }
+
+  .stage { display: flex; flex-wrap: wrap; justify-content: center; gap: 26px 22px; }
+  .way { width: 344px; max-width: 100%; }
+  .way h2 { margin: 0 0 2px; font-size: 14px; font-weight: 600; }
+  .way > p { margin: 0 0 10px; color: var(--ink-2); min-height: 4.35em; }
+
+  .desk { padding: 24px 22px; border-radius: 18px; display: flex; justify-content: center; }
+  /* Behind a themed panel: a plain desk, so that the colours seen are the panel's own. */
+  .desk[data-scheme="light"] { background: linear-gradient(160deg, #dedee4, #c6c6cf); }
+  .desk[data-scheme="dark"] { background: linear-gradient(160deg, #3a3a40, #232327); }
+  /* Behind the system's material: a wallpaper, so that something shows through. */
+  .desk.wall[data-scheme="light"] { background: linear-gradient(135deg, #aebfe6, #e6c3d6 55%, #f2dbb8); }
+  .desk.wall[data-scheme="dark"] { background: linear-gradient(135deg, #1b2748, #3d2545 55%, #46331f); }
+
+  .notes { max-width: 720px; margin: 30px auto 0; }
+  .notes h2 { font-size: 14px; margin: 22px 0 6px; }
+  .notes ul { margin: 0; padding-left: 18px; }
+  .notes li { margin: 3px 0; }
+
+  /* ---------- the panel ---------- */
+  .panel { position: relative; width: 300px; height: 380px; flex: none; display: flex; flex-direction: column;
+    overflow: hidden; border-radius: 12px; color: var(--text);
+    box-shadow: 0 0 0 .5px var(--line), 0 14px 40px rgb(0 0 0 / 28%);
+    user-select: none; -webkit-user-select: none; }
+  .panel.system { background: var(--material); -webkit-backdrop-filter: blur(30px) saturate(1.6); backdrop-filter: blur(30px) saturate(1.6); }
+  .panel[data-scheme="light"] {
+    --text: #1d1d1f; --text-2: #6e6e73; --line: rgb(0 0 0 / 12%);
+    --hover: rgb(0 0 0 / 6%); --press: rgb(0 0 0 / 12%); --fill: rgb(0 0 0 / 6%);
+    --card: rgb(255 255 255 / 58%); --material: rgb(246 246 248 / 80%);
+    --accent: #0071e3; --ok: #248a3d; --other: rgb(0 0 0 / 22%);
+    --c0: #2fb350; --c1: #a550d8; --c2: #f08c00; --c3: #007aff; --c4: #f0366a;
+    --paper: #fff; --paper-line: rgb(0 0 0 / 24%);
+  }
+  .panel[data-scheme="dark"] {
+    --text: #f5f5f7; --text-2: #a1a1a6; --line: rgb(255 255 255 / 14%);
+    --hover: rgb(255 255 255 / 8%); --press: rgb(255 255 255 / 16%); --fill: rgb(255 255 255 / 10%);
+    --card: rgb(255 255 255 / 7%); --material: rgb(38 38 42 / 80%);
+    --accent: #0a84ff; --ok: #30d158; --other: rgb(255 255 255 / 26%);
+    --c0: #30d158; --c1: #bf5af2; --c2: #ff9f0a; --c3: #0a84ff; --c4: #ff375f;
+    --paper: #f2f2f4; --paper-line: rgb(0 0 0 / 40%);
+  }
+  /* On a mesh: the grey text is a share of black or white, so that it keeps its contrast on any colour. */
+  .panel.themed[data-scheme="light"] { --text-2: rgb(0 0 0 / 62%); --card: rgb(255 255 255 / 50%); --fill: rgb(0 0 0 / 7%); --line: rgb(0 0 0 / 13%); --other: rgb(0 0 0 / 26%); }
+  .panel.themed[data-scheme="dark"] { --text-2: rgb(255 255 255 / 68%); --card: rgb(255 255 255 / 9%); --fill: rgb(255 255 255 / 12%); }
+
+  .header { display: flex; align-items: center; gap: 4px; flex: none; height: 36px; padding: 0 8px; border-bottom: 1px solid var(--line); }
+  .tab { display: flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 6px; color: var(--text-2); }
+  .tab.on { background: var(--hover); color: var(--text); font-weight: 600; }
+  .n { min-width: 17px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 11px;
+    font-weight: 600; line-height: 17px; text-align: center; font-variant-numeric: tabular-nums; }
+  .n:empty { display: none; }
+
+  .ib { display: grid; place-items: center; flex: none; width: 22px; height: 22px; border-radius: 6px; color: var(--text-2); }
+  .ib:hover { background: var(--hover); color: var(--text); }
+  .ib:active { background: var(--press); }
+
+  .list { flex: 1; min-height: 0; margin: 0; padding: 6px 6px 0; overflow-y: auto; list-style: none; }
+  .file, .done { margin-bottom: 4px; border-radius: 10px; background: var(--card); box-shadow: 0 0 0 .5px var(--line); }
+  .row { display: flex; align-items: center; gap: 1px; height: 43px; padding: 0 5px 0 8px; }
+  .who { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; height: 100%; text-align: left; }
+  .pic { flex: none; width: 28px; height: 28px; display: block; }
+  .txt { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+  .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+  .meta { color: var(--text-2); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .chip { display: inline-flex; align-items: center; gap: 5px; flex: none; height: 22px; padding: 0 8px;
+    border-radius: 6px; background: var(--fill); font-size: 12px; white-space: nowrap; }
+  .chip:hover { background: var(--press); }
+  .chip.plain { background: none; box-shadow: inset 0 0 0 .5px var(--line); }
+  .chip.plain:hover { background: var(--hover); }
+  .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+  .chip.sure { background: color-mix(in srgb, var(--c) 20%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 75%, transparent); font-weight: 500; }
+  .chip.sure:hover { background: color-mix(in srgb, var(--c) 32%, transparent); }
+
+  /* A: the folders in one row that scrolls, with an arrow at each end. */
+  .scroller { display: flex; align-items: center; gap: 1px; padding: 0 3px 8px 4px; }
+  .nav { display: grid; place-items: center; flex: none; width: 16px; height: 22px; border-radius: 5px; color: var(--text-2); }
+  .nav:hover { background: var(--hover); color: var(--text); }
+  .nav[disabled] { opacity: .22; pointer-events: none; }
+  .track { display: flex; gap: 4px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; scroll-behavior: smooth;
+    --from: 10px; --to: 10px;
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--from), #000 calc(100% - var(--to)), transparent);
+    mask-image: linear-gradient(to right, transparent, #000 var(--from), #000 calc(100% - var(--to)), transparent); }
+  .track::-webkit-scrollbar { display: none; }
+  .track.at-start { --from: 0px; }
+  .track.at-end { --to: 0px; }
+
+  /* B: the first row of folders, the others folded under it. The arrow at the end of the row unfolds them. */
+  .stack { display: flex; align-items: flex-start; gap: 1px; padding: 0 5px 8px 8px; }
+  .stack .chips { display: flex; flex-wrap: wrap; gap: 4px; flex: 1; min-width: 0; max-height: 22px; overflow: hidden; }
+  .stack.open .chips { max-height: none; }
+  .stack .chev svg { transition: transform .12s; }
+  .stack.open .chev svg { transform: rotate(180deg); }
+  .stack:not(.has-more) .chev { visibility: hidden; }
+  /* Folded, with more under it: the top of the next row shows, fading out. */
+  .stack.has-more:not(.open) { padding-bottom: 3px; }
+  .stack.has-more:not(.open) .chips { max-height: 31px;
+    -webkit-mask-image: linear-gradient(#000 23px, transparent 31px); mask-image: linear-gradient(#000 23px, transparent 31px); }
+
+  .done { display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 6px 0 10px; color: var(--text-2); }
+  .done svg { flex: none; }
+  .done .ok { color: var(--ok); }
+  .done .name { flex: 1; min-width: 0; font-weight: 400; }
+  .to { display: inline-flex; align-items: center; gap: 5px; flex: none; max-width: 40%; color: var(--text); white-space: nowrap; }
+  .empty { padding: 18px 8px; color: var(--text-2); text-align: center; }
+  .more { padding: 6px 10px; color: var(--text-2); font-size: 12px; }
+
+  /* The older downloads, as a summary: a donut, and each course with its number of guessed files. One button. */
+  .strip { display: flex; align-items: center; gap: 10px; flex: none; width: 100%; padding: 5px 8px 6px 12px;
+    border-top: 1px solid var(--line); text-align: left; }
+  .strip:hover { background: var(--hover); }
+  .strip[hidden] { display: none; }
+  .donut { flex: none; width: 44px; height: 44px; }
+  .donut text { fill: var(--text); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .sum { flex: 1; min-width: 0; }
+  .sum-top { display: flex; align-items: center; color: var(--text-2); font-size: 12px; font-weight: 500; }
+  .sum-top span { flex: 1; }
+  .legend { display: flex; flex-wrap: wrap; gap: 1px 9px; margin-top: 1px; font-size: 11px; }
+  .legend span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+  .legend b { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .legend .dot { width: 7px; height: 7px; }
+
+  .sheet { position: absolute; inset: 36px 0 0; display: flex; flex-direction: column; background: var(--material);
+    -webkit-backdrop-filter: blur(30px); backdrop-filter: blur(30px);
+    transform: translateY(100%); visibility: hidden; transition: transform .22s ease-out, visibility 0s .22s; }
+  .themed .sheet { background: inherit; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .sheet.up { transform: none; visibility: visible; transition: transform .22s ease-out; }
+  .sheet-head { display: flex; align-items: center; gap: 6px; flex: none; height: 36px; padding: 0 6px 0 12px;
+    border-bottom: 1px solid var(--line); color: var(--text-2); font-size: 12px; font-weight: 500; }
+  .sheet-head span { flex: 1; }
+  .sheet .list { padding-bottom: 6px; }
+
+  .toast { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); padding: 5px 11px; border-radius: 9px;
+    background: rgb(40 40 44 / 92%); color: #fff; font-size: 12px; white-space: nowrap; opacity: 0; pointer-events: none;
+    transition: opacity .15s; }
+  .toast.on { opacity: 1; }
+
+  @media (prefers-reduced-motion: reduce) { .sheet, .sheet.up, .chev svg { transition: none; } .track { scroll-behavior: auto; } }
+</style>
+<style id="meshes"></style>
+</head>
+<body>
+
+<div class="top">
+  <h1>Sift view, design round 4</h1>
+  <p>Two ways to lay out the folder buttons, and a theme for each mode. Everything clicks.</p>
+  <div class="tools">
+    <label>The Mac is in</label>
+    <span><span class="seg" id="mode">
+      <button data-mode="light" aria-pressed="true">Light mode</button>
+      <button data-mode="dark" aria-pressed="false">Dark mode</button>
+    </span></span>
+    <label>Theme in light mode</label>
+    <span><span class="swatches" data-for="light"></span><span class="picked" data-picked="light"></span></span>
+    <label>Theme in dark mode</label>
+    <span><span class="swatches" data-for="dark"></span><span class="picked" data-picked="dark"></span></span>
+  </div>
+</div>
+
+<div class="stage">
+  <section class="way">
+    <h2>A. One row, with arrows</h2>
+    <p>The folders are in one row, best guess first. The arrows, or a sideways swipe, bring the others. Every card is the same height.</p>
+    <div class="desk"><div class="panel live" data-way="row"></div></div>
+  </section>
+  <section class="way">
+    <h2>B. The first row, the others folded</h2>
+    <p>The first row shows, best guess first. The top of the next row peeks out under it. The arrow at the end of the row unfolds them all.</p>
+    <div class="desk"><div class="panel live" data-way="stack"></div></div>
+  </section>
+</div>
+
+<div class="notes">
+  <h2>What changed since round 3</h2>
+  <ul>
+    <li><b>The older downloads bar</b> has 5 points less room above and under it in all.</li>
+    <li><b>The cards</b> have more room inside: 8 points at the sides (6 before), 43 points for the name's line (40).</li>
+    <li><b>The mesh is still.</b> The drifting switch is gone.</li>
+    <li><b>One theme per mode.</b> System, Dawn, Blush, Glacier and Latte for light. System, Dusk and Burgundy for dark. The app would start on System for both. This page starts on Dawn and Dusk so that you see them.</li>
+    <li><b>Dawn and Dusk</b> have more blue: the blue reaches further, and the lavender turned periwinkle. <b>Blush</b> is paler and a little more rose than magenta.</li>
+    <li><b>No fold arrow in the name's line.</b> In both layouts its place is free. A Trash button is drawn there to show the room. It does nothing, and it is not decided.</li>
+    <li><b>A file with no guess no longer folds to one line.</b> Its folders show in alphabetical order.</li>
+  </ul>
+</div>
+
+<script>
+  // Made-up data. In the app the course folders are read from the disk.
+  const FOLDERS = ['Chimie', 'English', 'Histoire', 'Physique', 'Travail de session'];
+  const FILES = [
+    {n: 'Physique - labo 3.pdf', s: '1.2 MB', kind: 'PDF', when: '10:42', pic: 'pdf0', m: 'Physique'},
+    {n: 'scan_0042.pdf', s: '640 KB', kind: 'PDF', when: '10:15', pic: 'pdf1'},
+    {n: 'diapos histoire ch4.pptx', s: '5.8 MB', kind: 'PowerPoint', when: '09:31', pic: 'ppt', m: 'Histoire'},
+    {n: 'IMG_2291.png', s: '2.4 MB', kind: 'Image', when: '08:02', pic: 'img'},
+    {n: 'Chimie_devoir4.pdf', s: '310 KB', kind: 'PDF', when: '21 Nov', pic: 'pdf2', m: 'Chimie', old: true},
+    {n: 'installer_4.2.dmg', s: '88 MB', kind: 'Disk image', when: '19 Nov', pic: 'dmg', old: true},
+    {n: 'essay draft v2.docx', s: '48 KB', kind: 'Word', when: '14 Nov', pic: 'doc', old: true},
+  ];
+  // The older downloads that are not drawn one by one: how many name each course, and how many name none.
+  const MORE = {Physique: 14, Chimie: 9, Histoire: 6, English: 3, '': 177};
+
+  const glyph = (d, s) => '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+    'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
+  const G = {
+    x: s => glyph('<path d="M18 6 6 18M6 6l12 12"/>', s),
+    find: s => glyph('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/>', s),
+    trash: s => glyph('<path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6"/>', s),
+    down: s => glyph('<path d="m6 9 6 6 6-6"/>', s),
+    up: s => glyph('<path d="m18 15-6-6-6 6"/>', s),
+    left: s => glyph('<path d="m15 18-6-6 6-6"/>', s),
+    right: s => glyph('<path d="m9 18 6-6-6-6"/>', s),
+    check: s => glyph('<path d="M20 6 9 17l-5-5"/>', s),
+    arrow: s => glyph('<path d="M5 12h14M13 6l6 6-6 6"/>', s),
+  };
+
+  // Drawings that stand in for the system's icon or Quick Look preview.
+  const page = inner => '<rect x="5.5" y="1.5" width="21" height="29" rx="1.5" fill="var(--paper)" stroke="var(--paper-line)"/>' + inner;
+  const lines = (ys, w, c) => ys.map(y => '<rect x="8.5" y="' + y + '" width="' + w + '" height="1.3" fill="' + (c || '#b4b4ba') + '"/>').join('');
+  const badge = (colour, letter, art) =>
+    '<rect x="8.5" y="1.5" width="20" height="25" rx="3" fill="var(--paper)" stroke="var(--paper-line)"/>' + art +
+    '<rect x="2" y="15" width="15" height="15" rx="3.5" fill="' + colour + '"/>' +
+    '<text x="9.5" y="26.6" font-size="11.5" font-weight="700" fill="#fff" text-anchor="middle" font-family="-apple-system, Segoe UI, sans-serif">' + letter + '</text>';
+  const PICS = {
+    pdf0: page('<rect x="8.5" y="5" width="11" height="2.4" fill="#3a3a3c"/>' + lines([10, 13], 15) +
+      '<rect x="8.5" y="17" width="15" height="9" fill="#d5e6ff"/><path d="m9.5 24.5 4-4 3 2.5 5.5-5" fill="none" stroke="#2f7cf6" stroke-width="1.3"/>'),
+    pdf1: '<rect x="5.5" y="1.5" width="21" height="29" rx="1.5" fill="#ebe7dc" stroke="var(--paper-line)"/>' +
+      '<g transform="rotate(-2 16 16)">' + lines([6, 9, 12, 15, 18, 21, 24], 14, '#8d877a') + '</g>',
+    pdf2: page('<rect x="5.5" y="1.5" width="21" height="6" fill="#d94b4b"/>' + lines([11, 14, 17, 20, 23, 26], 15)),
+    img: '<rect x="2.5" y="5.5" width="27" height="21" rx="2.5" fill="#8cc4ff"/><circle cx="22" cy="12" r="3" fill="#ffd55c"/>' +
+      '<path d="M2.5 24 10 15l6 6 4-3.5 9.5 8V24a2.5 2.5 0 0 1-2.5 2.5H5A2.5 2.5 0 0 1 2.5 24Z" fill="#2f8f63"/>' +
+      '<rect x="2.5" y="5.5" width="27" height="21" rx="2.5" fill="none" stroke="var(--paper-line)"/>',
+    ppt: badge('#c8421f', 'P', '<circle cx="19.5" cy="10" r="5.5" fill="#ff9a6b"/><path d="M19.5 10V4.5a5.5 5.5 0 0 1 5.5 5.5Z" fill="#e2572e"/>'),
+    doc: badge('#1b5dc4', 'W', '<rect x="13" y="5.5" width="11" height="4" fill="#5cb5ff"/><rect x="13" y="10.5" width="11" height="4" fill="#2f86f0"/>'),
+    dmg: '<path d="M7.5 1.5h12l6 6v21.5a1.5 1.5 0 0 1-1.5 1.5H7.5A1.5 1.5 0 0 1 6 29V3a1.5 1.5 0 0 1 1.5-1.5Z" fill="var(--paper)" stroke="var(--paper-line)"/>' +
+      '<path d="M16 12v8m-3.5-3.5L16 20l3.5-3.5M11 23.5h10" fill="none" stroke="#9a9aa0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
+  };
+  const pic = name => '<svg class="pic" viewBox="0 0 32 32" aria-hidden="true">' + PICS[name] + '</svg>';
+
+  const colour = folder => folder ? 'var(--c' + FOLDERS.indexOf(folder) + ')' : 'var(--other)';
+  const dot = folder => '<span class="dot" style="--c: ' + colour(folder) + '"></span>';
+
+  // The donut: one arc per course that has guessed files, biggest first, then the files that name no course.
+  function donut(parts, total) {
+    const around = 2 * Math.PI * 17;
+    let from = 0;
+    const arcs = parts.map(part => {
+      const length = part.n / total * around;
+      const gap = parts.length > 1 ? Math.min(1.2, length / 2) : 0;
+      const arc = '<circle cx="22" cy="22" r="17" fill="none" stroke="' + colour(part.folder) + '" stroke-width="6" ' +
+        'stroke-dasharray="' + (length - gap) + ' ' + around + '" stroke-dashoffset="' + -from + '"/>';
+      from += length;
+      return arc;
+    }).join('');
+    return '<svg class="donut" viewBox="0 0 44 44" aria-hidden="true"><g transform="rotate(-90 22 22)">' + arcs + '</g>' +
+      '<text x="22" y="26" text-anchor="middle">' + total + '</text></svg>';
+  }
+
+  function mount(panel) {
+    const way = panel.dataset.way;
+    const files = FILES.map(f => ({...f}));
+    let more = {...MORE}, sheetUp = false, toastTimer;
+
+    panel.innerHTML =
+      '<div class="header"><span class="tab">Shelf</span><span class="tab on">Sift <span class="n" data-el="count"></span></span>' +
+      '<span class="ib" style="margin-left: auto">' + G.x(14) + '</span></div>' +
+      '<ul class="list" data-el="fresh"></ul>' +
+      '<button class="strip" data-el="strip" data-act="up" title="Show the older downloads"></button>' +
+      '<div class="sheet" data-el="sheet"><div class="sheet-head"><span data-el="head"></span>' +
+      '<button class="chip plain" data-act="skipall" title="Leave them all where they are, and do not show them again">Skip all</button>' +
+      '<button class="ib" data-act="down" title="Close">' + G.down(14) + '</button></div>' +
+      '<ul class="list" data-el="older"></ul></div>' +
+      '<div class="toast" data-el="toast"></div>';
+    const el = name => panel.querySelector('[data-el="' + name + '"]');
+
+    function row(f, i) {
+      if (f.to) {
+        return '<li class="done"><span class="ok">' + G.check(15) + '</span><span class="name">' + f.n + '</span>' + G.arrow(13) +
+          '<span class="to">' + dot(f.to) + f.to + '</span><button class="chip plain" data-act="undo" data-i="' + i + '">Undo</button></li>';
+      }
+      // Best score first. Without a model the score is 1 for a folder named in the file's name and 0 for the others,
+      // which stay in alphabetical order.
+      const order = FOLDERS.filter(x => x === f.m).concat(FOLDERS.filter(x => x !== f.m));
+      const chips = order.map(x =>
+        '<button class="chip' + (x === f.m ? ' sure' : '') + '" style="--c: ' + colour(x) + '" data-act="file" data-i="' + i +
+        '" data-f="' + x + '" title="Move to Session 3 / ' + x + '"><span class="dot"></span>' + x + '</button>').join('');
+      const pick = way === 'row'
+        ? '<div class="scroller"><button class="nav" data-act="left" title="The folders before">' + G.left(13) + '</button>' +
+          '<div class="track" data-track="' + i + '">' + chips + '</div>' +
+          '<button class="nav" data-act="right" title="More folders">' + G.right(13) + '</button></div>'
+        : '<div class="stack' + (f.open ? ' open' : '') + '"><div class="chips">' + chips + '</div>' +
+          '<button class="ib chev" data-act="fold" data-i="' + i + '" title="' + (f.open ? 'Fold the folders' : 'Show all the folders') + '">' + G.down(14) + '</button></div>';
+      return '<li class="file"><div class="row">' +
+        '<span class="who">' + pic(f.pic) +
+        '<span class="txt"><span class="name">' + f.n + '</span><span class="meta">' + f.kind + ' · ' + f.s + ' · ' + f.when + '</span></span></span>' +
+        '<button class="ib" data-act="skip" data-i="' + i + '" title="Skip (the file stays where it is)">' + G.x(13) + '</button>' +
+        '<button class="ib" data-act="show" data-i="' + i + '" title="Show in Finder">' + G.find(13) + '</button>' +
+        '<button class="ib" data-act="trash" data-i="' + i + '" title="Move to the Trash (not decided, does nothing here)">' + G.trash(13) + '</button>' +
+        '</div>' + pick + '</li>';
+    }
+
+    // Which arrows of a scrolling row have somewhere to go.
+    function ends(track) {
+      const start = track.scrollLeft <= 1, end = track.scrollLeft + track.clientWidth >= track.scrollWidth - 1;
+      track.classList.toggle('at-start', start);
+      track.classList.toggle('at-end', end);
+      track.previousElementSibling.disabled = start;
+      track.nextElementSibling.disabled = end;
+    }
+
+    function render() {
+      // A scrolling row stays where it was scrolled to.
+      const scrolled = {};
+      panel.querySelectorAll('.track').forEach(track => { scrolled[track.dataset.track] = track.scrollLeft; });
+
+      let fresh = '', older = '', waiting = 0, olderRows = 0;
+      const guessed = {...more};
+      files.forEach((f, i) => {
+        if (f.gone) return;
+        if (f.old) {
+          older += row(f, i);
+          olderRows += 1;
+          if (!f.to) guessed[f.m || ''] = (guessed[f.m || ''] || 0) + 1;
+        } else {
+          fresh += row(f, i);
+          if (!f.to) waiting += 1;
+        }
+      });
+      const parts = Object.keys(guessed).filter(folder => folder && guessed[folder]).map(folder => ({folder, n: guessed[folder]}))
+        .sort((a, b) => b.n - a.n);
+      if (guessed['']) parts.push({folder: '', n: guessed['']});
+      const total = parts.reduce((sum, part) => sum + part.n, 0);
+      const left = Object.values(more).reduce((sum, n) => sum + n, 0);
+      if (olderRows + left === 0) sheetUp = false;
+
+      el('count').textContent = waiting || '';
+      el('fresh').innerHTML = fresh || '<li class="empty">Nothing new to sort</li>';
+      el('older').innerHTML = older + (left ? '<li class="more">and ' + left + ' more</li>' : '');
+      el('head').textContent = 'Older downloads · ' + total;
+      el('strip').hidden = total === 0;
+      el('strip').innerHTML = donut(parts, total) + '<span class="sum"><span class="sum-top"><span>Older downloads</span>' + G.up(14) +
+        '</span><span class="legend">' + parts.map(part =>
+          '<span>' + dot(part.folder) + '<b>' + part.n + '</b> ' + (part.folder || 'other') + '</span>').join('') + '</span></span>';
+      el('sheet').classList.toggle('up', sheetUp);
+
+      panel.querySelectorAll('.track').forEach(track => {
+        track.style.scrollBehavior = 'auto';
+        track.scrollLeft = scrolled[track.dataset.track] || 0;
+        track.style.scrollBehavior = '';
+        ends(track);
+      });
+      // The arrow of a folded row shows only when there is a second row to unfold.
+      panel.querySelectorAll('.stack').forEach(stack => {
+        const chips = stack.firstElementChild;
+        stack.classList.toggle('has-more', chips.scrollHeight > 26);
+      });
+    }
+
+    function toast(text) {
+      const t = el('toast');
+      t.textContent = text;
+      t.classList.add('on');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => t.classList.remove('on'), 1400);
+    }
+
+    // Scroll events do not bubble, so they are caught on their way down.
+    panel.addEventListener('scroll', event => { if (event.target.classList?.contains('track')) ends(event.target); }, true);
+    panel.addEventListener('click', event => {
+      const target = event.target.closest('[data-act]');
+      if (!target || !panel.contains(target)) return;
+      const f = files[target.dataset.i];
+      switch (target.dataset.act) {
+        case 'left': case 'right': {
+          const track = target.parentElement.querySelector('.track');
+          track.scrollBy({left: (target.dataset.act === 'left' ? -1 : 1) * (track.clientWidth - 50)});
+          return;
+        }
+        case 'fold': f.open = !f.open; break;
+        case 'file': f.to = target.dataset.f; break;
+        case 'undo': delete f.to; break;
+        case 'skip': f.gone = true; break;
+        case 'show': toast('Finder opens with this file selected'); return;
+        case 'trash': toast('Not decided yet: nothing happens'); return;
+        case 'up': sheetUp = true; break;
+        case 'down': sheetUp = false; break;
+        case 'skipall': files.forEach(x => { if (x.old && !x.to) x.gone = true; }); more = {}; sheetUp = false; break;
+      }
+      render();
+    });
+    panel.rerender = render;
+    render();
+  }
+  const panels = [...document.querySelectorAll('.panel.live')];
+  panels.forEach(mount);
+
+  // ---------- themes ----------
+  // A mesh is five soft blobs over a base colour. Each blob: hue, saturation, lightness, alpha, x, y, where it starts
+  // fading, where it is gone. Glacier, Latte and Burgundy are Jerry's site's (jerrydev, gradient-meshes.scss), six
+  // tenths of the way between their two frames. Blush is the site's, made paler. Dawn and Dusk are Shelf's own.
+  const between = (a, b) => a.map((blob, i) => blob.map((value, j) => Math.round((value + (b[i][j] - value) * 0.6) * 100) / 100));
+  const MESHES = {
+    dawn: {label: 'Dawn', dark: false, base: 'hsl(322 40% 85%)',
+      blobs: [[222, 62, 78, 1, 10, 2, 0, 84], [36, 70, 83, 1, 91, 98, 0, 64], [335, 48, 85, 1, 55, 52, 5, 58], [236, 55, 83, 1, 10, 66, 0, 60], [15, 70, 86, 1, 97, 28, 0, 46]]},
+    blush: {label: 'Blush', dark: false, base: 'hsl(334 48% 90%)',
+      blobs: between(
+        [[326, 48, 85, 1, 55, 56, 10, 71], [334, 40, 92, 1, 77, 95, 11, 54], [328, 55, 89, 1, 39, 37, 12, 72], [320, 42, 84, 1, 29, 60, 0, 87], [338, 34, 82, 1, 61, 2, 5, 74]],
+        [[322, 46, 90, 1, 76, 100, 8, 74], [354, 60, 86, 1, 46, 38, 17, 73], [346, 42, 86, 1, 2, 5, 9, 81], [326, 46, 89, 1, 19, 48, 5, 79], [328, 38, 83, 1, 40, 91, 6, 78]])},
+    glacier: {label: 'Glacier', dark: false, base: 'hsl(215 40% 85%)',
+      blobs: between(
+        [[212, 36, 80, 1, 55, 56, 10, 71], [212, 24, 92, 1, 77, 95, 11, 54], [212, 40, 87, 1, 39, 37, 12, 72], [211, 34, 79, 1, 29, 60, 0, 87], [213, 21, 75, 1, 61, 2, 5, 74]],
+        [[211, 36, 89, 1, 76, 100, 8, 74], [219, 22, 88, 1, 46, 38, 17, 73], [217, 16, 88, 1, 2, 5, 9, 81], [212, 36, 88, 1, 19, 48, 5, 79], [215, 25, 82, 1, 40, 91, 6, 78]])},
+    latte: {label: 'Latte', dark: false, base: 'hsl(33 45% 72%)',
+      blobs: between(
+        [[33, 44, 70, 1, 55, 56, 10, 71], [34, 28, 82, 1, 77, 95, 11, 54], [33, 49, 77, 1, 39, 37, 12, 72], [33, 41, 69, 1, 29, 60, 0, 87], [35, 25, 65, 1, 61, 2, 5, 74]],
+        [[33, 43, 79, 1, 76, 100, 8, 74], [44, 27, 78, 1, 46, 38, 17, 73], [42, 19, 78, 1, 2, 5, 9, 81], [33, 43, 78, 1, 19, 48, 5, 79], [37, 30, 72, 1, 40, 91, 6, 78]])},
+    dusk: {label: 'Dusk', dark: true, base: 'hsl(262 28% 11%)',
+      blobs: [[224, 52, 26, .9, 10, 2, 0, 84], [31, 40, 22, .75, 91, 98, 0, 62], [300, 30, 21, .55, 55, 52, 5, 58], [236, 42, 24, .65, 10, 66, 0, 60], [345, 40, 20, .5, 97, 28, 0, 46]]},
+    burgundy: {label: 'Burgundy', dark: true, base: 'hsl(345 45% 7%)',
+      blobs: between(
+        [[345, 60, 30, .6, 55, 56, 10, 71], [332, 50, 22, .45, 77, 95, 11, 54], [350, 65, 27, .55, 39, 37, 12, 72], [340, 55, 19, .42, 29, 60, 0, 87], [358, 45, 24, .5, 61, 2, 5, 74]],
+        [[342, 55, 24, .52, 76, 100, 8, 74], [352, 62, 32, .58, 46, 38, 17, 73], [336, 48, 20, .44, 2, 5, 9, 81], [348, 58, 28, .55, 19, 48, 5, 79], [330, 50, 18, .42, 40, 91, 6, 78]])},
+  };
+  document.getElementById('meshes').textContent = Object.entries(MESHES).map(([name, mesh]) =>
+    '.mesh-' + name + '{background:' + mesh.blobs.map(b => 'radial-gradient(circle at ' + b[4] + '% ' + b[5] + '%,hsl(' + b[0] + ' ' + b[1] +
+      '% ' + b[2] + '% / ' + b[3] + ') ' + b[6] + '%,transparent ' + b[7] + '%)').join(',') + ',' + mesh.base + '}').join('');
+
+  // One theme for light mode and one for dark mode. "System" is the see-through material of today.
+  const chosen = {mode: 'light', light: 'dawn', dark: 'dusk'};
+  const label = name => name === 'system' ? 'System' : MESHES[name].label;
+  for (const mode of ['light', 'dark']) {
+    const names = ['system'].concat(Object.keys(MESHES).filter(name => MESHES[name].dark === (mode === 'dark')));
+    const group = document.querySelector('.swatches[data-for="' + mode + '"]');
+    group.innerHTML = names.map(name => '<button class="swatch ' + (name === 'system' ? 'sys-' + mode : 'mesh-' + name) +
+      '" data-theme="' + name + '" title="' + label(name) + '" aria-label="' + label(name) + '"></button>').join('');
+    group.addEventListener('click', event => {
+      if (!event.target.dataset.theme) return;
+      chosen[mode] = event.target.dataset.theme;
+      chosen.mode = mode;   // so that the choice shows at once
+      apply();
+    });
+  }
+  function apply() {
+    const theme = chosen[chosen.mode];
+    for (const panel of panels) {
+      panel.dataset.scheme = panel.parentElement.dataset.scheme = chosen.mode;
+      panel.className = 'panel live ' + (theme === 'system' ? 'system' : 'themed mesh-' + theme);
+      panel.parentElement.classList.toggle('wall', theme === 'system');
+    }
+    document.querySelectorAll('#mode button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === chosen.mode)));
+    for (const mode of ['light', 'dark']) {
+      document.querySelectorAll('.swatches[data-for="' + mode + '"] button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.theme === chosen[mode])));
+      document.querySelector('[data-picked="' + mode + '"]').textContent = label(chosen[mode]);
+    }
+  }
+  document.getElementById('mode').addEventListener('click', event => {
+    if (!event.target.dataset.mode) return;
+    chosen.mode = event.target.dataset.mode;
+    apply();
+  });
+  // For a screenshot of one state: ?mode=dark&light=blush&dark=burgundy
+  for (const [key, value] of new URLSearchParams(location.search)) if (key in chosen) chosen[key] = value;
+  apply();
+</script>
+</body>
+</html>

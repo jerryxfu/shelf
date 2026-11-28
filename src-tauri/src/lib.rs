@@ -10,9 +10,12 @@ mod dev;
 mod log;
 mod modules;
 mod panel;
+mod preview;
+mod reveal;
 #[cfg(test)]
 mod scratch;
 mod settings;
+mod theme;
 mod tray;
 
 use std::{
@@ -24,9 +27,12 @@ use tauri::{App, AppHandle, Manager};
 
 use crate::{
     log::ActionLog,
-    modules::{System, shelf},
+    modules::{System, shelf, sift},
     settings::{Loaded, Settings},
 };
+
+/// The folder Shelf keeps its own files in, for the commands that need it.
+struct DataDir(PathBuf);
 
 pub fn run() {
     let builder = tauri::Builder::default().plugin(tauri_plugin_drag::init());
@@ -38,9 +44,23 @@ pub fn run() {
         // Fixed when the app is compiled: a module that is off keeps its commands, and they answer with an error.
         .invoke_handler(tauri::generate_handler![
             commands::panel_hide,
+            commands::modules_running,
+            commands::settings_show,
+            commands::panel_theme,
             shelf::commands::shelf_items,
             shelf::commands::shelf_add,
             shelf::commands::shelf_remove,
+            sift::commands::sift_list,
+            sift::commands::sift_file,
+            sift::commands::sift_undo,
+            sift::commands::sift_skip,
+            sift::commands::sift_unskip,
+            sift::commands::sift_hide,
+            sift::commands::sift_hide_older,
+            sift::commands::sift_unhide,
+            sift::commands::sift_show,
+            sift::commands::sift_show_filed,
+            sift::commands::sift_preview,
         ])
         .setup(|app| {
             // No Dock icon and no menu bar of its own: Shelf lives in the menu bar's icons. `Info.plist` says the
@@ -49,10 +69,11 @@ pub fn run() {
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
             let data = data_dir(app)?;
-            let settings = load_settings(&data);
+            let (settings, problem) = load_settings(&data);
             // One log for all modules, behind a `Mutex` so that one of them at a time moves files.
             app.manage(Mutex::new(ActionLog::new(&data)));
-            start_modules(app.handle(), &settings);
+            start_modules(app.handle(), &settings, &data, problem.as_deref());
+            app.manage(DataDir(data));
 
             // After the modules: the menu only has entries for the ones that run.
             tray::create(app.handle())?;
@@ -83,18 +104,12 @@ fn data_dir(app: &App) -> tauri::Result<PathBuf> {
     app.path().app_data_dir()
 }
 
-/// Reads the settings. Whatever is wrong with the file, Shelf still starts.
-fn load_settings(dir: &Path) -> Settings {
-    match settings::load(dir) {
+/// Reads the settings. Whatever is wrong with the file, Shelf still starts. When the file could not be read, the
+/// second value says why, for a module to tell the person.
+fn load_settings(dir: &Path) -> (Settings, Option<String>) {
+    let mut settings = match settings::load(dir) {
         Loaded::Found(settings) => settings,
-        Loaded::Missing => {
-            // The first start: the defaults are written, so that there is a file to edit by hand.
-            let settings = modules::default_settings();
-            if let Err(error) = settings.save(dir) {
-                eprintln!("could not write the settings in {}: {error}", dir.display());
-            }
-            settings
-        }
+        Loaded::Missing => Settings::default(),
         Loaded::Unreadable(problem) => {
             // The file is left alone, and nothing is written over it.
             eprintln!(
@@ -102,16 +117,29 @@ fn load_settings(dir: &Path) -> Settings {
                 settings::FILE,
                 dir.display()
             );
-            modules::default_settings()
+            return (modules::default_settings(), Some(problem));
         }
+    };
+    // On the first start no module is listed, and after an update a new one may be missing. The same goes for the
+    // theme. The file is written then, and only then, so that it always shows what there is to set.
+    let modules_added = modules::list_missing(&mut settings);
+    let theme_added = theme::list_missing(&mut settings);
+    if (modules_added || theme_added)
+        && let Err(error) = settings.save(dir)
+    {
+        eprintln!("could not write the settings in {}: {error}", dir.display());
     }
+    (settings, None)
 }
 
 /// Starts the modules that run. One that is off, or that does not support this system, is skipped: it starts nothing.
-fn start_modules(app: &AppHandle, settings: &Settings) {
+fn start_modules(app: &AppHandle, settings: &Settings, data: &Path, settings_problem: Option<&str>) {
     let system = System::current();
 
     if shelf::MODULE.runs(system, settings) {
         shelf::start(app);
+    }
+    if sift::MODULE.runs(system, settings) {
+        sift::start(app, settings, data, settings_problem);
     }
 }

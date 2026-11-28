@@ -1,0 +1,39 @@
+// Shimmer.tsx. The text is painted by its background, clipped to the letters: its own colour all over, and above it a
+// band of a lighter one, which moves. With reduced motion or forced colours, none of this applies: the text is plain
+// text.
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+    .shimmer {
+        --shimmer-band: 6em;
+        --shimmer-light: color-mix(in srgb, currentColor 12%, white);
+        // The rest is made of distance, not of time: the band keeps going past the text's end, unseen. This is how
+        // much further than the text it goes, for a sweep of 1.2 s and a rest of 0.4 s on the curve below.
+        --shimmer-rest: 0.5686;
+
+        background-image: linear-gradient(to right, transparent, var(--shimmer-light), transparent),
+        linear-gradient(currentColor, currentColor);
+        background-size: var(--shimmer-band) 100%, 100% 100%;
+        background-repeat: no-repeat;
+        -webkit-background-clip: text;
+        background-clip: text;
+        // Not `color: transparent`: the two backgrounds are made from the text's colour.
+        -webkit-text-fill-color: transparent;
+
+        // The band speeds up as it crosses: it enters at 0.4 of its average speed and leaves at 1.6.
+        animation: shimmer-sweep 1.6s cubic-bezier(0.3333, 0.1333, 0.6667, 0.4667) infinite;
+    }
+
+    [data-scheme="dark"] .shimmer {
+        --shimmer-light: color-mix(in srgb, currentColor 20%, white);
+    }
+}
+
+// The band starts just off the text's left end and leaves by its right one, then keeps going for the rest.
+@keyframes shimmer-sweep {
+    from {
+        background-position: calc(-1 * var(--shimmer-band)) 0, 0 0;
+    }
+
+    to {
+        background-position: calc((1 + var(--shimmer-rest)) * 100% + (1 + 2 * var(--shimmer-rest)) * var(--shimmer-band)) 0, 0 0;
+    }
+}

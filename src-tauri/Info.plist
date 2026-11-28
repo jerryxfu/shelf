@@ -6,5 +6,11 @@
 	<!-- An agent app: no Dock icon and no menu bar of its own, from the first moment it starts. -->
 	<key>LSUIElement</key>
 	<true/>
+	<!-- macOS protects the Downloads folder. This is the sentence it shows the first time Sift looks in it. -->
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Sift looks in your Downloads folder for new files, so that you can put them in your folders with one click.</string>
+	<!-- The same for a folder kept in the cloud, such as OneDrive: the folders to file into may be in one. -->
+	<key>NSFileProviderDomainUsageDescription</key>
+	<string>Sift reads the names of the folders you listed and moves the files you choose into them.</string>
 </dict>
 </plist>

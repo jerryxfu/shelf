@@ -1,0 +1,127 @@
+//! The Sift module: files new downloads into the folders the person listed.
+//!
+//! - `config.rs` is Sift's own part of the settings file.
+//! - `folders.rs` reads the folders to file into, from the list in the settings.
+//! - `order.rs` decides which folders come first for a file: the ones named in the file's name, or by a keyword.
+//! - `waiting.rs` lists the files that wait to be filed.
+//! - `aside.rs` remembers the files the person put aside: skipped, or hidden for a while.
+//! - `filing.rs` files one, through the action log, so that it can be undone.
+//! - `listing.rs` puts those together: what the view shows, and what its buttons do.
+//! - `commands.rs` is what the interface may ask.
+//!
+//! All but the last are plain Rust. This file says what the module is, and starts it.
+//!
+//! Without a model Sift never guesses. It offers the folders, and the person picks one. Nothing watches the folder
+//! yet: Sift looks when the interface asks.
+
+use std::{path::Path, sync::Mutex, time::SystemTime};
+
+use tauri::{AppHandle, Manager};
+
+use self::{aside::Aside, config::Config, listing::Sift};
+use super::{Module, System};
+use crate::settings::{self, Settings};
+
+mod aside;
+pub mod commands;
+mod config;
+mod filing;
+mod folders;
+mod listing;
+mod order;
+mod waiting;
+
+pub const MODULE: Module = Module {
+    id: "sift",
+    name: "Sift",
+    systems: &[System::MacOs, System::Windows],
+};
+
+/// Sift, shared by the commands. A `Mutex` lets only one of them use it at a time.
+type SiftState = Mutex<Sift>;
+
+/// Starts the module: reads its settings and the list of files put aside. Nothing looks at a folder before the
+/// interface asks.
+///
+/// `settings_problem` says why the settings file could not be read, when it could not. Sift then runs with nothing
+/// set, and its view says what is wrong.
+///
+/// When the module does not run this is never called, and nothing of Sift exists.
+pub fn start(app: &AppHandle, settings: &Settings, data: &Path, settings_problem: Option<&str>) {
+    let now = SystemTime::now();
+    let loaded = match settings_problem {
+        Some(problem) => Err(format!("{} could not be read: {problem}.", settings::FILE)),
+        None => config::load(settings, data, now),
+    };
+    let (config, since, problem) = match loaded {
+        Ok((config, since)) => (config, since, None),
+        Err(problem) => (Config::default(), now, Some(problem)),
+    };
+
+    let paths = app.path();
+    // An empty path if the system names no Downloads folder: the view then says that the folder is not there.
+    let downloads = paths.download_dir().unwrap_or_default();
+    let places = config.places(since, paths.home_dir().ok().as_deref(), downloads);
+    app.manage(SiftState::new(Sift::new(places, problem, Aside::load(data))));
+}
+
+/// Whether the module was started.
+pub fn is_running(app: &AppHandle) -> bool {
+    app.try_state::<SiftState>().is_some()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+    use crate::{log::ActionLog, scratch::Scratch};
+
+    /// The whole route, piece by piece: what waits, which folders to offer, file it, take it back.
+    #[test]
+    fn a_download_is_offered_its_folders_then_filed_then_put_back() {
+        let scratch = Scratch::new("sift-route");
+        let downloads = scratch.dir().join("Downloads");
+        let term = scratch.dir().join("Documents/Autumn");
+        for course in ["Chimie", "English", "Physique"] {
+            fs::create_dir_all(term.join(course)).unwrap();
+        }
+        fs::create_dir_all(&downloads).unwrap();
+        fs::write(downloads.join("Physique - labo 3.pdf"), "the lab").unwrap();
+        fs::write(downloads.join("lecture.pdf.crdownload"), "half of it").unwrap();
+        let mut log = ActionLog::new(&scratch.dir().join("data"));
+
+        // One file waits: the other is still downloading.
+        let waiting = waiting::waiting(&downloads).unwrap();
+        assert_eq!(waiting.len(), 1);
+        let file = &waiting[0];
+        assert_eq!(file.name, "Physique - labo 3.pdf");
+
+        // The folders the list gives, with the one named in the file's name first.
+        let list = [config::Source {
+            path: term,
+            inside: true,
+            name: String::new(),
+            keywords: Vec::new(),
+        }];
+        let choices = order::choices(&folders::offered(&list).folders, &file.name);
+        let offered: Vec<&str> = choices.iter().map(|choice| choice.name.as_str()).collect();
+        assert_eq!(offered, ["Physique", "Chimie", "English"]);
+        assert!(choices[0].named);
+
+        // The person clicks the first one.
+        let folder = choices[0].path.clone();
+        let action = filing::file_into(&mut log, &file.path, &folder).unwrap();
+        assert_eq!(action.module, "sift");
+        assert_eq!(
+            fs::read_to_string(folder.join("Physique - labo 3.pdf")).unwrap(),
+            "the lab"
+        );
+        assert!(waiting::waiting(&downloads).unwrap().is_empty());
+
+        // And changes their mind.
+        log.undo(action.id).unwrap();
+        assert_eq!(waiting::waiting(&downloads).unwrap().len(), 1);
+        assert!(!folder.join("Physique - labo 3.pdf").exists());
+    }
+}

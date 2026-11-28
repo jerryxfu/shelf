@@ -1,0 +1,471 @@
+@use "../panel/frame" as *;
+
+// The room under the header: the view in front fills it, and so does the sheet of older downloads when it is up.
+$room: calc(100vh - #{$header});
+
+.sift {
+    // How long the sheet takes to come up or go down. None for someone who asked the system for less motion.
+    --slide: 0.22s;
+
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+
+    @media (prefers-reduced-motion: reduce) {
+        --slide: 0s;
+    }
+}
+
+// The view in front: the new files, and the summary of the older downloads at the bottom.
+//
+// The sheet sits right under it, out of sight. To bring the sheet up, this box shrinks to nothing, and the sheet
+// follows its bottom edge. What is inside keeps its size and its place (`.sift_front_inner`), so it is covered from
+// the bottom, not squeezed. Nothing is painted behind the sheet, which lets what is behind the panel, the window's
+// own material or the theme, show through it as it does everywhere else.
+.sift_front {
+    flex: none;
+    height: $room;
+    overflow: hidden;
+    transition: height var(--slide) ease-out, visibility 0s;
+}
+
+.sift_front_inner {
+    display: flex;
+    flex-direction: column;
+    height: $room;
+}
+
+.sift_sheet {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    height: $room;
+    // Out of sight is also out of reach of the keyboard. It goes once the sheet is all the way down.
+    visibility: hidden;
+    transition: visibility 0s var(--slide);
+}
+
+.sift--sheet-up {
+    .sift_front {
+        height: 0;
+        visibility: hidden;
+        transition: height var(--slide) ease-out, visibility 0s var(--slide);
+    }
+
+    .sift_sheet {
+        visibility: visible;
+        transition: visibility 0s;
+    }
+}
+
+.sift_list {
+    flex: 1;
+    min-height: 0;
+    margin: 0;
+    padding: 6px 6px 0;
+    overflow-y: auto;
+    list-style: none;
+
+    .sift_sheet & {
+        padding-bottom: 6px;
+    }
+}
+
+// A file that waits: one card, with the name's line and under it the folders.
+.sift_card {
+    margin-bottom: 4px;
+    border-radius: 10px;
+    background: var(--card);
+    box-shadow: 0 0 0 0.5px var(--line);
+}
+
+.sift_head {
+    display: flex;
+    align-items: center;
+    gap: 1px;
+    height: 43px;
+    padding: 0 5px 0 6px;
+}
+
+// The file's picture, in a square of its own. Until it comes, and where the system gives none: a drawn icon.
+// The square, the room on its left and the room on its right add up to 43: the name starts at the same place
+// whatever the picture's size.
+.sift_preview {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 34px;
+    height: 34px;
+    margin-right: 3px;
+    color: var(--text-2);
+
+    img {
+        display: block;
+        width: 100%;
+        height: 100%;
+    }
+}
+
+.sift_text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    line-height: 1.25;
+}
+
+.sift_name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+
+    .sift_card & {
+        font-weight: 500;
+    }
+}
+
+.sift_meta {
+    overflow: hidden;
+    color: var(--text-2);
+    font-size: 11px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+// The folder buttons. The first row shows, and the button at its end unfolds the others.
+.sift_folders {
+    display: flex;
+    align-items: flex-start;
+    gap: 4px;
+    padding: 0 6px 8px 8px;
+}
+
+.sift_chips {
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+    gap: 4px;
+    min-width: 0;
+    // One row of buttons.
+    max-height: 22px;
+    overflow: hidden;
+
+    .sift_folders--open & {
+        max-height: none;
+    }
+}
+
+.sift_unfold {
+    display: inline-flex;
+    align-items: center;
+    gap: 1px;
+    flex: none;
+    height: 22px;
+    padding: 0 3px 0 5px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--text-2);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+
+    &:hover {
+        background: var(--row-hover);
+        color: var(--text);
+    }
+
+    svg {
+        transition: transform 0.12s;
+    }
+
+    &[aria-expanded="true"] svg {
+        transform: rotate(180deg);
+    }
+}
+
+// A small button with words on it: a folder, Undo, Hide all.
+.sift_chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex: none;
+    height: 22px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 6px;
+    background: var(--fill);
+    font-size: 12px;
+    white-space: nowrap;
+
+    &:hover {
+        background: var(--press);
+    }
+
+    // A folder whose name is in the file's name: tinted and ringed in the folder's own colour.
+    &--named {
+        background: color-mix(in srgb, var(--folder) 20%, transparent);
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--folder) 75%, transparent);
+        font-weight: 500;
+
+        &:hover {
+            background: color-mix(in srgb, var(--folder) 32%, transparent);
+        }
+    }
+
+    // The quiet ones, which file nothing: Undo, Hide, Show.
+    &--plain {
+        background: none;
+        box-shadow: inset 0 0 0 0.5px var(--line);
+
+        &:hover {
+            background: var(--row-hover);
+        }
+    }
+}
+
+// The dot in a folder's colour.
+.sift_dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--folder);
+}
+
+// The spinner in the dot's place while the file is being moved. It only shows when the move takes a moment: most
+// take none, and a spinner that flashes says nothing.
+.sift_busy {
+    flex: none;
+    margin: 0 -1.5px;
+    opacity: 0;
+    animation: spinning 1s linear infinite, sift-late 0s 0.25s forwards;
+}
+
+@keyframes sift-late {
+    to {
+        opacity: 1;
+    }
+}
+
+// One line for a file that needs no card: filed, skipped, or hidden.
+.sift_line {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 6px 0 10px;
+    color: var(--text-2);
+
+    svg {
+        flex: none;
+    }
+
+    .sift_name {
+        flex: 1;
+        min-width: 0;
+    }
+
+    .sift_chip {
+        color: var(--text);
+    }
+
+    // A filed file keeps a card around its line: it is the one that says something was done.
+    &--filed {
+        height: 34px;
+        margin-bottom: 4px;
+        border-radius: 10px;
+        background: var(--card);
+        box-shadow: 0 0 0 0.5px var(--line);
+    }
+}
+
+.sift_ok {
+    color: var(--ok);
+}
+
+.sift_to {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex: none;
+    max-width: 36%;
+    overflow: hidden;
+    color: var(--text);
+    white-space: nowrap;
+}
+
+.sift_why {
+    flex: none;
+    font-size: 12px;
+}
+
+// "Hidden · 12", between the older downloads and the hidden ones.
+.sift_divider {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 8px 6px 2px;
+    color: var(--text-2);
+    font-size: 11px;
+    font-weight: 500;
+
+    &::before,
+    &::after {
+        flex: 1;
+        height: 1px;
+        background: var(--line);
+        content: "";
+    }
+}
+
+// One plain line under a row: what went wrong.
+.sift_note {
+    margin: 0 0 7px;
+    padding: 0 6px 0 10px;
+    color: var(--warn);
+    font-size: 12px;
+
+    &--sheet {
+        margin: 7px 0 0;
+        padding-left: 14px;
+    }
+}
+
+.sift_empty {
+    padding: 18px 8px;
+    color: var(--text-2);
+    text-align: center;
+}
+
+// The first look takes a while.
+.sift_wait {
+    margin: 0;
+    padding: 18px 8px;
+    color: var(--text-2);
+    text-align: center;
+}
+
+// The older downloads at the bottom, as a summary: a donut, and next to it how many files name each folder. The
+// whole strip is one button.
+.sift_strip {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: none;
+    width: 100%;
+    padding: 5px 8px 6px 12px;
+    border: 0;
+    border-top: 1px solid var(--line);
+    background: none;
+    text-align: left;
+
+    &:hover {
+        background: var(--row-hover);
+    }
+
+    &:active {
+        background: var(--press);
+    }
+}
+
+.sift_donut {
+    flex: none;
+    width: 44px;
+    height: 44px;
+
+    text {
+        fill: var(--text);
+        font-size: 11px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+    }
+}
+
+.sift_sum {
+    flex: 1;
+    min-width: 0;
+}
+
+.sift_sum_top {
+    display: flex;
+    align-items: center;
+    color: var(--text-2);
+    font-size: 12px;
+    font-weight: 500;
+
+    span {
+        flex: 1;
+    }
+}
+
+.sift_legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1px 9px;
+    margin-top: 1px;
+    font-size: 11px;
+
+    > span {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        white-space: nowrap;
+    }
+
+    b {
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .sift_dot {
+        width: 7px;
+        height: 7px;
+    }
+}
+
+.sift_sheet_head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+    height: 36px;
+    padding: 0 6px 0 12px;
+    border-bottom: 1px solid var(--line);
+    color: var(--text-2);
+    font-size: 12px;
+    font-weight: 500;
+
+    .sift_chip {
+        color: var(--text);
+        font-weight: 400;
+    }
+}
+
+.sift_sheet_title {
+    flex: 1;
+}
+
+// Sift cannot list anything: what is wrong, what to do, and the way to the settings file.
+.sift_stuck {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 16px 22px;
+    text-align: center;
+    // A long path has no place to break otherwise.
+    overflow-wrap: anywhere;
+
+    p {
+        margin: 0;
+    }
+}
+
+.sift_hint {
+    color: var(--text-2);
+    font-size: 12px;
+}

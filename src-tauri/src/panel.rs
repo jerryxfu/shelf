@@ -1,22 +1,25 @@
-//! The shelf's panel: a small window that floats above the others.
+//! The panel: a small window that floats above the others. Each module with a view shows in it: the shelf, Sift.
 //!
-//! It is created when shown and destroyed when hidden, so a hidden shelf has no web view: only this process runs.
+//! It is created when shown and destroyed when hidden, so a hidden panel has no web view: only this process runs.
 //! Everything here must be called on the main thread.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use tauri::{AppHandle, LogicalPosition, Manager};
 
-use crate::{modules::shelf, tray};
+use crate::{
+    modules::{shelf, sift},
+    tray,
+};
 
 pub const LABEL: &str = "shelf";
 
-const WIDTH: f64 = 300.0;
-const HEIGHT: f64 = 380.0;
+const WIDTH: f64 = 320.0;
+const HEIGHT: f64 = 460.0;
 /// Space left between the panel and the tray icon, and between the panel and the screen's edges.
 const GAP: f64 = 6.0;
 
-/// Whether the shelf is open. Kept here and not asked of Tauri: a window that was just destroyed stays in Tauri's
+/// Whether the panel is open. Kept here and not asked of Tauri: a window that was just destroyed stays in Tauri's
 /// list until the event loop gets to it, so right after hiding it would still count as open.
 #[derive(Default)]
 pub struct Open(AtomicBool);
@@ -29,14 +32,25 @@ pub fn toggle(app: &AppHandle) {
     if is_open(app) { hide(app) } else { show(app) }
 }
 
+/// The name the tray menu gives the panel: the first running module that has a view in it. `None` when no such
+/// module runs. The panel then has nothing to show, and it does not open.
+pub fn name(app: &AppHandle) -> Option<&'static str> {
+    if shelf::is_running(app) {
+        Some(shelf::MODULE.name)
+    } else if sift::is_running(app) {
+        Some(sift::MODULE.name)
+    } else {
+        None
+    }
+}
+
 pub fn show(app: &AppHandle) {
-    // The panel only shows the shelf so far: when the Shelf module does not run, there is nothing to open.
-    if is_open(app) || !shelf::is_running(app) {
+    if is_open(app) || name(app).is_none() {
         return;
     }
     match platform::create(app, position(app)) {
         Ok(()) => set_open(app, true),
-        Err(error) => eprintln!("could not open the shelf: {error}"),
+        Err(error) => eprintln!("could not open the panel: {error}"),
     }
 }
 
@@ -92,7 +106,7 @@ mod platform {
 
     use super::{HEIGHT, LABEL, WIDTH};
 
-    /// The corners' radius. The interface rounds its own corners to match (`$radius` in `ShelfPanel.scss`).
+    /// The corners' radius. The interface rounds its own corners to match (`$radius` in `src/panel/_frame.scss`).
     const RADIUS: f64 = 12.0;
 
     // An NSPanel instead of Tauri's NSWindow: with the non-activating style below, a click in the panel does not

@@ -2,15 +2,24 @@ import {useCallback, useEffect, useState} from "react";
 import {getCurrentWebview} from "@tauri-apps/api/webview";
 import {File, Folder, Inbox, X} from "lucide-react";
 
-import "./ShelfPanel.scss";
-import {addPaths, hidePanel, listItems, removeItem, type ShelfItem} from "./api.ts";
+import "./ShelfView.scss";
+import {addPaths, listItems, removeItem, type ShelfItem} from "./api.ts";
 import {isDraggingOut, useDragOut} from "./dragOut.ts";
-import {formatSize} from "./format.ts";
+import {formatSize} from "../format.ts";
 
-export default function ShelfPanel() {
+type Props = {
+    /** Whether the shelf is the view that shows. It takes dropped files either way. */
+    active: boolean;
+    /** How many files are on the shelf. */
+    onCount(count: number): void;
+    /** Files from another app are held over the panel, or no longer. */
+    onReceiving(receiving: boolean): void;
+    /** Files were dropped on the panel and put on the shelf. */
+    onDropped(): void;
+};
+
+export default function ShelfView({active, onCount, onReceiving, onDropped}: Props) {
     const [items, setItems] = useState<ShelfItem[]>([]);
-    // True while files from another app are held over the panel.
-    const [receiving, setReceiving] = useState(false);
 
     const refresh = useCallback(() => {
         listItems().then(setItems, console.error);
@@ -24,29 +33,26 @@ export default function ShelfPanel() {
             if (isDraggingOut()) return;
 
             if (payload.type === "enter" || payload.type === "over") {
-                setReceiving(true);
+                onReceiving(true);
             } else {
-                setReceiving(false);
-                if (payload.type === "drop") addPaths(payload.paths).then(setItems, console.error);
+                onReceiving(false);
+                if (payload.type === "drop") {
+                    addPaths(payload.paths).then((items) => {
+                        setItems(items);
+                        onDropped();
+                    }, console.error);
+                }
             }
         });
         return () => {
             listening.then((stop) => stop());
         };
-    }, [refresh]);
+    }, [refresh, onReceiving, onDropped]);
+
+    useEffect(() => onCount(items.length), [items.length, onCount]);
 
     return (
-        <main className={receiving ? "shelf shelf--receiving" : "shelf"}>
-            {/* The header moves the window when dragged. */}
-            <header className="shelf_header" data-tauri-drag-region>
-                <h1 className="shelf_title" data-tauri-drag-region>Shelf</h1>
-                {items.length > 0 && <span className="shelf_count" data-tauri-drag-region>{items.length}</span>}
-                <button className="shelf_button shelf_close" onClick={() => hidePanel().catch(console.error)}
-                        aria-label="Hide the shelf" title="Hide the shelf">
-                    <X size={14} aria-hidden/>
-                </button>
-            </header>
-
+        <section className="shelf" hidden={!active} aria-label="Shelf">
             {items.length === 0 ? (
                 <div className="shelf_empty">
                     <Inbox size={28} strokeWidth={1.5} aria-hidden/>
@@ -60,7 +66,7 @@ export default function ShelfPanel() {
                     ))}
                 </ul>
             )}
-        </main>
+        </section>
     );
 }
 
@@ -81,7 +87,7 @@ function Row({item, onMoved, onRemove}: RowProps) {
             <span className="shelf_name">{item.name}</span>
             <span className="shelf_size">{item.size === null ? "Folder" : formatSize(item.size)}</span>
             {/* Always visible, not only on hover: a panel that is not the active window may get no hover. */}
-            <button className="shelf_button" onClick={onRemove}
+            <button className="panel_button" onClick={onRemove}
                     aria-label={`Remove ${item.name} from the shelf`}
                     title="Remove from the shelf (the file stays where it is)">
                 <X size={13} aria-hidden/>

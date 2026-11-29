@@ -304,6 +304,44 @@ behaves exactly as before.
 Not checked: anything on Windows beyond compiling, and nobody tried the app again by hand. **The Windows download
 on GitHub was built before this step and does not contain it.**
 
+### The first try by hand: the keyword field (28 Nov 2026)
+
+Jerry's words: "when adding a keyword, it looks broken, the cursor doenst change, there is no typing blinking
+cursor, no dismiss button". Later the same evening: "yes letters appear. wait it's working now for some reason".
+So it came and went, and the cause is not proven.
+
+What was measured in the app, with the test build on scratch folders:
+
+| Question                                              | Answer |
+|-------------------------------------------------------|--------|
+| Are the field's styles right in the app's web view?   | Yes: a text pointer, text that can be selected, a caret in the text's colour |
+| Does the field get the focus after "+ keyword"?       | Yes: it is the active element, and typed text goes into it |
+| Does the window take the keyboard when it opens?      | Yes in 3 runs of 4, from the test aid and from the panel's gear, with another app in front before. The run that failed was the one where Jerry was at the keyboard at that moment |
+| Does the folder picker take the keyboard away?        | No. After Cancel, Shelf is still the app in front and the window has the keyboard |
+| What does the field do when Shelf is not in front?    | It opens and has the focus, but the page does not have the keyboard |
+
+The reading, not proven: the window was shown while another app kept the keyboard. The web view then draws no
+caret and does not change the pointer, which is what Jerry saw. One click in the window gives it the keyboard,
+which fits "it's working now". Apple's developer forum has reports since macOS 14 that an app with no Dock icon is
+shown without being made the app in front (threads 739075, 832795 and 836619). Nothing was changed in how the
+window asks for the keyboard: there is no failure to fix it against.
+
+If it comes back, look at the three round buttons. Grey means the window does not have the keyboard, and one
+click in it should be enough. Coloured means the cause is somewhere else.
+
+What was changed:
+
+- **The field has an X,** at its right end, and looks like a keyword being typed (`Keywords` in
+  `src/sift/FolderCard.tsx`, `.folder_word--new` in `src/sift/SiftSettings.scss`).
+- **Escape, the X, and Enter on an empty field end it directly.** Before, they made the field lose the focus and
+  let that end it. Checked by script with another app in front: each one closes the field, and no word is added.
+- **The test aid** has `cancel-picker`, which cancels the folder picker, and `state` says whether Shelf is the
+  app in front (`app active`) on the settings window's line.
+- **The three states the mock-up did not draw** stay as built. There is now a picture of the third, the line
+  under the list.
+
+Still to try by hand: the X and the field with a real pointer and keyboard, and the name field of a card.
+
 ### Choices made to get it built, all open
 
 - Modules live in `src-tauri/src/modules/<id>/`. Settings and the log are single files next to `panel.rs`.
@@ -792,14 +830,177 @@ with the keyword `mef`:
 
 ### Open points
 
-- **The settings window** is next. It now has a list of folders to edit, not one school folder. Its design was
-  agreed on 28 Nov 2026 over two mock-ups, kept in [docs/settings](settings/README.md). The README has the
-  decisions, and the choices about how to build it, which are proposed and open. Nothing of it is built.
-- **How the panel hints at a missing folder** (agreed 28 Nov 2026, to build with the settings window): an orange
+- **The settings window** was next, and was built the same day: see
+  [the next section](#step-2-the-settings-window-28-nov-2026). Its design was agreed on 28 Nov 2026 over two
+  mock-ups, kept in [docs/settings](settings/README.md).
+- **How the panel hints at a missing folder** (agreed 28 Nov 2026, built with the settings window): an orange
   dot on the gear, and nothing else in the panel. The sentence and the path are on the folder's card in the
   settings window, with an orange dot next to "Sift" in its sidebar.
-- **The folder picker is `rfd`** (agreed 28 Nov 2026), not downloaded yet. Counted in a scratch copy of the
-  project, from the list of libraries online: `rfd` 0.18.0 without its default features adds 2 packages to
-  `Cargo.lock` (itself and `objc2-uniform-type-identifiers`). The Tauri dialog plugin adds 3 (itself,
-  `tauri-plugin-fs` and `rfd`).
+- **The folder picker is `rfd`** (agreed 28 Nov 2026). Counted in a scratch copy of the project before it was
+  downloaded: `rfd` 0.18.0 without its default features adds 2 packages to `Cargo.lock` (itself and
+  `objc2-uniform-type-identifiers`). The Tauri dialog plugin adds 3 (itself, `tauri-plugin-fs` and `rfd`).
 - **Moving between disks.** Still refused. More likely to be met now that a folder can be anywhere.
+
+## Step 2, the settings window (28 Nov 2026)
+
+The window that sets Shelf up, so that `settings.json` no longer has to be edited by hand. Built from the second
+mock-up ([docs/settings](settings/README.md)) and from the README's section "The settings window", which has every
+decision. This section says what was built, how it was checked, and what is still open.
+
+### What was built
+
+- **A second window,** 640 by 480, fixed. It is made when opened and gone when closed. It loads the same page as
+  the panel: the page asks which window it is in, and draws the settings (`src/main.tsx`).
+- **Two ways in.** "Settings…" in the tray menu, which is there even with every module off, and a gear in the
+  panel's header. Asked for while open, the window comes to the front.
+- **On macOS** the page goes to the top of the window, with the three round buttons over the sidebar. The top
+  44 points of the sidebar and of the page move the window. On Windows the system's title bar is kept.
+- **General.** A switch per module, with a line and a Restart button while what the file says is not what runs.
+  The themes as pictures, one row for light mode and one for dark mode. A click shows at once.
+- **Sift.** The list of folders as cards, the watched folder, and how long a hidden file stays hidden.
+- **A card:** "This folder" or "Folders inside", a name to type over, keywords, arrows and an X that show under
+  the pointer, and a handle under the icon to drag it by. A folder of folders shows its buttons in their
+  colours. A click on one opens its keywords under it.
+- **Adding a folder:** the system's picker (`rfd`), or a folder dropped on the list. Dropped on the watched
+  folder, it becomes the watched folder.
+- **Storage.** Shelf's three files with their sizes, what is in the two that grow, Clear with its warning, and
+  Show in Finder.
+- **Sift takes a change at once.** After each change the core reads Sift's part of the file again, and tells
+  every window. The open panel looks at its lists again and takes a new theme.
+- **A folder that is not there.** Sift says for each line of the list whether it could be used
+  (`folders.rs`). Before, it kept only the first problem. The card says so in orange. "Sift" in the sidebar and
+  the gear in the panel get an orange dot.
+- **The Sift tab** says "Open Settings" where it said "Show settings.json". Its hints name Settings, not the
+  file.
+- **In the code:** `settings_window.rs` (the window, General, the picker), `storage.rs` (Shelf's own files),
+  `modules/sift/setup.rs` (Sift's page, in plain Rust), `src/settings/` (the frame, General, Storage) and
+  `src/sift/SiftSettings.tsx` with `FolderCard.tsx`.
+- **The test aid** can open the window (`settings`, `settings sift`), close it, run a script in its page
+  (`eval-settings`), and `state` says its size and whether a picker hangs from it.
+
+### Checks
+
+| What                                                                    | Result |
+|-------------------------------------------------------------------------|--------|
+| Rust unit tests                                                         | 91 pass: 87 from before, plus 4 for Sift's page. Two more only run when asked for |
+| Linter with and without the test aid, formatter, TypeScript check       | No warnings |
+| The linter for Windows (from the Mac)                                   | No warnings |
+| The interface builds for a packaged app                                 | Yes: 282 KB of JavaScript (86 KB gzipped), 263 before. 21 KB of styles, 12 before |
+| Anything downloaded                                                     | `rfd` 0.18.0 and `objc2-uniform-type-identifiers` 0.3.2, with Jerry's yes. 2 packages in the lock file, as counted |
+
+The four new tests: keywords for a found folder are saved as a line of their own and read back under its button, a
+folder that is not there is said on its card, a folder is added once and a file is refused, and settings that
+cannot be read are said and never written over.
+
+The look was checked without the screen: the built page in headless Chrome, with a small script standing in for
+the core and made-up folders. Looked at: the three pages on Dawn, Sift on Dusk with a folder gone, the `system`
+theme in light and in dark, the keywords open under a found folder, Clear with its warning, the panel's gear with
+its dot. That is Chrome's engine, not the one the app uses on macOS.
+
+By script in the app, with the test build, a scratch data folder and scratch folders:
+
+| Run                                             | Result |
+|-------------------------------------------------|--------|
+| No folder on the list                           | The Sift tab says so, with "Add one in Settings, under Sift." and the button Open Settings |
+| The button                                      | The window opens on Sift's page: 640 by 480, not resizable, on the panel's theme |
+| Two folders and a file dropped on the list      | The list lights up while they are held over it. Two cards, each "This folder". Under the list: "a file.txt is not a folder." The file has two lines |
+| "Folders inside" on the first                   | Its four folders are four buttons, in their colours. The other card's colour moves to the fifth place |
+| Keywords under a found folder                   | Enter keeps a word and the field stays for the next. A word typed twice, in capitals, is kept once. Escape drops what was typed. The file has a line of its own for that folder, right after the folder it is in |
+| A name, and a keyword left by a click elsewhere | Both kept. The file has `name` and `keywords` on that line |
+| The panel, with no restart                      | Its cards have the five buttons at once. A file with the new keyword in its name has that folder first |
+| A folder the list already has, dropped again    | Refused: "Taxes 2026 is already on the list." |
+| The arrow, then dragging a card to the top      | The order changes in the file each time, once per drag, when the card is let go. The found folder's keyword line moves with the folder it is in. The panel's buttons follow, with their new colours |
+| 3 months, and a folder dropped on the watched one | `hide_days` is 90. The panel lists the other folder's files at once |
+| A folder on the list is moved away              | Its card is orange: "Not there any more. Sift passes over it until it is back." A dot next to "Sift", and on the panel's gear. Nothing else in the panel is orange. Moved back, both dots go |
+| The X on that card                              | The line leaves the file, and both dots go |
+| Themes                                          | A click on Latte shows in the window at once, and in the open panel. The file has both names |
+| Sift's switch                                   | The file says `false`, the line and the Restart button show, and the sidebar says "Sift off". Switched back, they go |
+| Restart Shelf                                   | A new process starts, with Sift off. Sift's page still sets it up. Switched on and restarted, Sift runs again |
+| Storage                                         | The three files with their sizes, "1 move" and "1 skipped, 0 hidden". Clear… shows the warning, Cancel takes it away |
+| Clear on the list of files put aside            | The file is gone, and the skipped file is a new file again in the open panel |
+| Clear on the action log                         | The file is gone, the panel's "filed" line goes, and the filed file stays in its folder |
+| A key Sift does not know, written by hand       | Sift's page says which key, with Show in Finder, and nothing else. A change asked for anyway is refused, and the file is untouched |
+| A file that is not JSON                         | General and Sift say where the slip is. Storage still lists the files. The Sift tab says the same, with "Fix it in the file, then open Settings." |
+| The file fixed by hand                          | Back on Sift's page, the cards are there, and the open panel lists its files again. No restart |
+| The window asked for again, with a page         | It stays one window, and shows that page |
+| The folder picker                               | It opens as a sheet on the window, and the app does not crash. Closed by closing the window: nobody was there to pick |
+
+Two bugs came out of the run, both fixed: the app did not start (Sift asked for the data folder before the core
+had stored it), and the sidebar's dot only came when the window came to the front.
+
+**Not checked:**
+
+- **Anything by hand.** See the list below. The scripted run cannot see the window.
+- **The look in the app.** The pictures are from Chrome. Where the three round buttons sit, and the material
+  behind the page in the `system` theme, can only be seen in the app.
+- **Whether the window comes to the front and takes the keyboard.** The Mac's screen was asleep during the run,
+  and the window said it was not in front. The code asks for it.
+- **Typing and pasting in a field with a real keyboard.** The script set the fields' text.
+- **A real folder dragged from Finder.** The drop was simulated, as for the shelf.
+- **Picking a folder in the picker.**
+- **"Use Downloads".** Not clicked, so that no session reads the real Downloads. Unit tested.
+- **The two Show in Finder buttons.** Not clicked, so as not to leave Finder windows open.
+- **The entry in the tray menu, and its shortcut.** The script calls what the entry calls.
+- **Restart under `pnpm tauri dev`.** The run used the built app. Under the dev command, the restart may end it.
+- **Dark mode in the app.** The Mac was in light mode. Dark was looked at in Chrome.
+- **Windows,** beyond the linter.
+
+### To try by hand
+
+With `pnpm tauri dev`. Jerry's own settings have a line for a folder that does not exist, which makes a good
+first test.
+
+1. **The gear** in the panel's header. It should have an orange dot. A click opens the window on Sift's page,
+   in front, on the panel's theme.
+2. **The window.** The three round buttons in the sidebar's top: are they centred in their room? Drag the window
+   by the top of the sidebar and by the page's name. The red button closes it.
+3. **The card of the folder that is not there:** orange, with its sentence, and a dot next to "Sift". Take it
+   off with the X: both dots should go.
+4. **Add folder…** The picker should hang from the window. Pick a folder. Then drag one from Finder onto the
+   list, and one onto the watched folder.
+5. **A card.** Type a name, add a keyword, remove one. Paste into a field with ⌘V. The arrows and the X show
+   under the pointer. In the keyword field: a text pointer over it, a blinking caret, and the X in it ends it
+   without the word.
+6. **A folder of folders.** Click one of its buttons, add a keyword under it, and look at `settings.json`.
+7. **The order.** The arrows, then drag a card by the handle under its icon. Does it follow the pointer well?
+8. **The panel at the same time.** With the panel open on Sift, change the list: the cards should follow.
+9. **General.** Click the themes: the window and the panel should change at once. Switch Sift off: the line and
+   the Restart button. Restart, and look at what the dev command does.
+10. **Storage.** The sizes, Clear… and its warning, Show in Finder.
+11. **The tray menu:** "Settings…", with ⌘, next to it.
+
+### Choices made to get it built, all open
+
+The README lists them, under "The settings window". The ones about the code:
+
+- **The page counts the buttons and their colours itself,** from the cards. The core gives the cards in the
+  list's order, with the folders found inside each.
+- **The page sends the whole list of cards back** at each change, and the core turns it into lines. A page
+  changes one thing at a time, and each change waits for the one before it.
+- **A change from the page is trusted as the shelf's drop is:** the page names the folder to add by its path.
+  The core checks that it is a folder.
+- **The picker is asked for on the main thread and waited for elsewhere,** as macOS wants. The main thread
+  stays free while it is open.
+- **The window is made on a thread of its own,** from the tray menu too. Tauri's notes say that making a
+  window on the main thread can lock the app on Windows.
+- **The three round buttons are placed by a number** (14 and 30 points), worked out from the 44 points the
+  page leaves. To be looked at in the app.
+- **The log's text in Storage says "Every move Shelf made",** not "Sift": the log is the core's.
+- **The size of a file is "Empty" when it is not there.**
+- **The mock-up did not draw three states,** built in its orange line: settings that cannot be read, a watched
+  folder that is gone, and the line under the list for a folder that was refused. Jerry looked at the pictures
+  and kept them as built.
+
+### Open points
+
+- **After Restart, the settings window is closed.** Opening it again by itself would need the new process to
+  know it was asked for.
+- **Under `pnpm tauri dev`, Restart** was not tried.
+- **A module's switch needs a restart.** Starting or stopping a module while Shelf runs would touch the tray
+  menu and the panel's tabs.
+- **A line of the list written by hand before the folder it is in** is offered at that earlier place. Once the
+  window saves the list, its keywords are written after that folder, and it takes its alphabetical place.
+- **Two lines for the same folder,** written by hand, are two cards. The window refuses to add a folder twice.
+- **The dot on the gear is looked up when the panel opens.** A folder removed while the panel is open shows at
+  the next opening, or at the next change of a setting.
+- **The watcher and the notification** are next, in that order. Each is Jerry's call first.

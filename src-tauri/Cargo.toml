@@ -27,6 +27,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # The date and time of each line in the action log, and the one Sift keeps in the settings.
 time = { version = "0.3", features = ["formatting", "parsing"] }
+# The system's own folder picker, for the settings window. Without its default features: those are for Linux.
+rfd = { version = "0.18", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # Turns the shelf's window into an NSPanel, so clicking it does not take focus from the app in use.

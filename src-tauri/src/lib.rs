@@ -1,4 +1,4 @@
-//! Shelf's core: the tray icon, the panel, the settings, the action log, and the modules. The interface is the web
+//! Shelf's core: the tray icon, the panel, the settings and their window, the action log, and the modules. The interface is the web
 //! page in `../src`.
 //!
 //! This file is the glue: it reads the settings, starts the modules that run, and hands everything to Tauri. The
@@ -15,6 +15,8 @@ mod reveal;
 #[cfg(test)]
 mod scratch;
 mod settings;
+mod settings_window;
+mod storage;
 mod theme;
 mod tray;
 
@@ -45,8 +47,17 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::panel_hide,
             commands::modules_running,
-            commands::settings_show,
             commands::panel_theme,
+            settings_window::settings_open,
+            settings_window::settings_general,
+            settings_window::settings_set_module,
+            settings_window::settings_set_theme,
+            settings_window::settings_need_a_look,
+            settings_window::settings_pick_folder,
+            settings_window::app_restart,
+            settings_window::storage_files,
+            settings_window::storage_clear,
+            settings_window::storage_show,
             shelf::commands::shelf_items,
             shelf::commands::shelf_add,
             shelf::commands::shelf_remove,
@@ -61,6 +72,11 @@ pub fn run() {
             sift::commands::sift_show,
             sift::commands::sift_show_filed,
             sift::commands::sift_preview,
+            sift::commands::sift_settings,
+            sift::commands::sift_set_folders,
+            sift::commands::sift_add_folders,
+            sift::commands::sift_set_watched,
+            sift::commands::sift_set_hide_days,
         ])
         .setup(|app| {
             // No Dock icon and no menu bar of its own: Shelf lives in the menu bar's icons. `Info.plist` says the
@@ -72,8 +88,9 @@ pub fn run() {
             let (settings, problem) = load_settings(&data);
             // One log for all modules, behind a `Mutex` so that one of them at a time moves files.
             app.manage(Mutex::new(ActionLog::new(&data)));
+            // Before the modules: Sift asks for the folder as it starts.
+            app.manage(DataDir(data.clone()));
             start_modules(app.handle(), &settings, &data, problem.as_deref());
-            app.manage(DataDir(data));
 
             // After the modules: the menu only has entries for the ones that run.
             tray::create(app.handle())?;

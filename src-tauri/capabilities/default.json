@@ -1,9 +1,10 @@
 {
     "$schema": "../gen/schemas/desktop-schema.json",
     "identifier": "default",
-    "description": "What the shelf panel's page may do: the core's commands, moving its window, and dragging files out.",
+    "description": "What the page may do in the panel and in the settings window: the core's commands, moving its window, and dragging files out.",
     "windows": [
-        "shelf"
+        "shelf",
+        "settings"
     ],
     "permissions": [
         "core:default",

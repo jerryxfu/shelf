@@ -1,8 +1,9 @@
 import {useCallback, useEffect, useState} from "react";
-import {X} from "lucide-react";
+import {Settings, X} from "lucide-react";
 
 import "./Panel.scss";
 import {hidePanel, type RunningModule, runningModules} from "./api.ts";
+import {onSettingsChanged, openSettings, pagesToLookAt} from "../settings/api.ts";
 import ShelfView from "../shelf/ShelfView.tsx";
 import SiftView from "../sift/SiftView.tsx";
 
@@ -24,10 +25,16 @@ export default function Panel() {
     const [counts, setCounts] = useState<Record<string, number>>({});
     // True while files from another app are held over the panel.
     const [receiving, setReceiving] = useState(false);
+    // The pages of the settings window that need a look. The gear then has an orange dot, and opens on the first.
+    const [toLookAt, setToLookAt] = useState<string[]>([]);
 
     useEffect(() => {
         runningModules().then((running) => setModules(running.filter((module) => VIEWS.includes(module.id))),
             console.error);
+
+        const look = () => pagesToLookAt().then(setToLookAt, console.error);
+        void look();
+        return onSettingsChanged(() => void look());
     }, []);
 
     const choose = useCallback((id: string) => {
@@ -65,7 +72,14 @@ export default function Panel() {
                         ))}
                     </div>
                 )}
-                <button className="panel_button panel_close" onClick={() => hidePanel().catch(console.error)}
+                <button className="panel_button panel_gear"
+                        onClick={() => openSettings(toLookAt.includes("sift") ? "sift" : undefined).catch(console.error)}
+                        aria-label="Settings"
+                        title={toLookAt.length > 0 ? "Settings. A folder on Sift's list is not there." : "Settings"}>
+                    <Settings size={14} aria-hidden/>
+                    {toLookAt.length > 0 && <i className="panel_badge"/>}
+                </button>
+                <button className="panel_button" onClick={() => hidePanel().catch(console.error)}
                         aria-label="Hide the panel" title="Hide">
                     <X size={14} aria-hidden/>
                 </button>

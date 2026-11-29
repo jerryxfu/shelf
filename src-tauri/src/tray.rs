@@ -6,10 +6,11 @@ use tauri::{
     tray::TrayIconBuilder,
 };
 
-use crate::panel;
+use crate::{panel, settings_window};
 
 pub(crate) const TRAY: &str = "main";
 const TOGGLE: &str = "toggle";
+const SETTINGS: &str = "settings";
 const QUIT: &str = "quit";
 
 /// The "Show Shelf" / "Hide Shelf" item, kept so that its text can follow the panel. With it, the name it uses.
@@ -25,13 +26,24 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         menu.append_items(&[&toggle, &PredefinedMenuItem::separator(app)?])?;
         app.manage(ToggleItem(toggle, name));
     }
-    menu.append(&MenuItem::with_id(app, QUIT, "Quit Shelf", true, None::<&str>)?)?;
+    // Always there: with every module off, this is the way to switch one back on. The shortcut is the usual one for
+    // settings. It works while the menu is open.
+    menu.append_items(&[
+        &MenuItem::with_id(app, SETTINGS, "Settings…", true, Some("CmdOrCtrl+,"))?,
+        &PredefinedMenuItem::separator(app)?,
+        &MenuItem::with_id(app, QUIT, "Quit Shelf", true, None::<&str>)?,
+    ])?;
 
     let tray = TrayIconBuilder::with_id(TRAY)
         .tooltip("Shelf")
         .menu(&menu)
         .on_menu_event(|app, event| match event.id.as_ref() {
             TOGGLE => panel::toggle(app),
+            SETTINGS => {
+                // On a thread of its own: this runs on the main thread, where a window must not be made.
+                let app = app.clone();
+                std::thread::spawn(move || settings_window::open(&app, None));
+            }
             QUIT => app.exit(0),
             _ => {}
         });

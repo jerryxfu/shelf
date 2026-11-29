@@ -109,8 +109,10 @@ A build made after Sift's tab is pushed has two tabs in the panel, Shelf and Sif
 
 - [ ] The header has two tabs, and a click changes what shows. The panel can still be dragged by the space next to
       them.
-- [ ] The Sift tab says no folder to file into is set. Its button opens Explorer with `settings.json` selected.
-- [ ] Under `"sift"` in that file, add a line to `"folders"`, then restart:
+- [ ] The Sift tab says no folder to file into is set. Its button, Open Settings, opens the settings window.
+      (A build from before the settings window has a button that opens Explorer with `settings.json` selected.)
+- [ ] Add a folder that holds folders: in the settings window, Sift, Add folder…, then "Folders inside" on its
+      card. By hand it is a line in `"folders"`, under `"sift"` in `settings.json`, then a restart:
       `{ "path": "C:/Users/you/School", "inside": true }`. **In JSON a backslash is written twice:**
       `"C:\\Users\\you\\School"`. Forward slashes work too.
 - [ ] The Sift tab lists what is in Downloads: new files as cards at the top, and a summary of the older downloads
@@ -125,3 +127,30 @@ A build made after Sift's tab is pushed has two tabs in the panel, Shelf and Sif
       background is a soft gradient, to its square corners.
 - [ ] If OneDrive is on another drive than Downloads, a click on a folder says so and moves nothing. Note it.
 
+
+## Only with a build made after the settings window is pushed
+
+The settings window was built on 28 Nov 2026 and has never run on Windows.
+
+- [ ] The tray menu has "Settings…" between the panel's entry and Quit Shelf. Note what it shows as a shortcut.
+- [ ] It opens a window with the normal Windows title bar, called "Shelf Settings". Note if the app freezes
+      when it opens: making a window is the part most likely to go wrong on Windows.
+- [ ] The window is in the taskbar, cannot be resized or maximised, and closes with its X. Shelf keeps running.
+- [ ] "Settings…" a second time brings the same window to the front. It does not open a second one.
+- [ ] The gear in the panel's header opens it too.
+- [ ] The sidebar has General, Sift and Storage, with no empty band above General.
+- [ ] General: the two switches, and the themes as pictures. The label says "When Windows is in light mode".
+      A click on a theme changes the window at once, and the panel if it is open.
+- [ ] Switch a module off: a line and a Restart Shelf button show. The button quits Shelf and starts it again.
+- [ ] Sift, Add folder…: the Windows folder picker opens. Pick a folder: it is a card. In `settings.json` its
+      path starts with `~` when it is in your user folder. Note how the path reads on the card.
+- [ ] Drag a folder from Explorer onto the list: the list gets a blue outline, then the folder is a card.
+      **Note where the outline shows compared to the pointer,** on a screen scaled to 125 % or 150 % too.
+- [ ] Drag a folder onto the watched folder: it becomes the watched folder.
+- [ ] Type a name and a keyword on a card. Ctrl+V pastes into the field.
+- [ ] Drag a card by the handle under its icon, and use the arrows.
+- [ ] With the panel open on Sift, a change to the list shows in the panel at once.
+- [ ] Remove a listed folder in Explorer, then click back on the window: its card turns orange, and "Sift" in
+      the sidebar and the gear in the panel get an orange dot.
+- [ ] Storage: the three files with their sizes, and the folder's path under them. Show in Explorer opens
+      the folder with `settings.json` selected.

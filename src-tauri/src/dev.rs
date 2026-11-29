@@ -2,8 +2,10 @@
 //! `--features dev-control`, so it is never in a normal build.
 //!
 //! One command per line on standard input: `show`, `hide`, `toggle`, `state`, `quit`, and `eval <script>`, which runs
-//! a script in the panel's page. `state` says which modules run, what their list commands answer, and what can be
-//! read of the panel and the tray. A script answers by emitting a `dev-log` event, printed here on standard output:
+//! a script in the panel's page. For the settings window: `settings` opens it, `settings <page>` opens it on a page,
+//! `close-settings` closes it, `eval-settings <script>` runs a script in its page, and `cancel-picker` cancels the
+//! folder picker that hangs from it. `state` says which modules run, what their list commands answer, and what can
+//! be read of the panel, the settings window and the tray. A script answers by emitting a `dev-log` event, printed here on standard output:
 //!
 //! ```text
 //! eval window.__TAURI_INTERNALS__.invoke("plugin:event|emit", {event: "dev-log", payload: document.title})
@@ -29,7 +31,7 @@ use tauri::{AppHandle, Listener, Manager};
 
 use crate::{
     modules::{shelf, sift},
-    panel,
+    panel, settings_window,
 };
 
 /// The folder named by `SHELF_DATA_DIR`, if it is set.
@@ -56,22 +58,28 @@ fn run(app: &AppHandle, line: &str) {
         "hide" => panel::hide(app),
         "toggle" => panel::toggle(app),
         "state" => println!(
-            "[dev] {}\n[dev] {}\n[dev] {}\n[dev] menu says {:?}\n[dev] {}",
+            "[dev] {}\n[dev] {}\n[dev] {}\n[dev] {}\n[dev] menu says {:?}\n[dev] {}",
             shelf_state(app),
             sift_state(app),
             state(app),
+            settings_state(app),
             crate::tray::toggle_label(app),
             tray_state(app)
         ),
         "quit" => app.exit(0),
-        "eval" => match app.get_webview_window(panel::LABEL) {
-            Some(window) => {
-                if let Err(error) = window.eval(rest) {
-                    println!("[dev] eval failed: {error}");
-                }
+        "eval" => eval(app, panel::LABEL, rest),
+        "settings" => {
+            // Not on the main thread, as for the tray menu's entry.
+            let (app, page) = (app.clone(), rest.to_owned());
+            std::thread::spawn(move || settings_window::open(&app, (!page.is_empty()).then_some(page.as_str())));
+        }
+        "close-settings" => {
+            if let Some(window) = app.get_webview_window(settings_window::LABEL) {
+                let _ = window.close();
             }
-            None => println!("[dev] the panel is not open"),
-        },
+        }
+        "eval-settings" => eval(app, settings_window::LABEL, rest),
+        "cancel-picker" => cancel_picker(app),
         "" => return,
         other => {
             println!("[dev] unknown command: {other}");
@@ -79,6 +87,18 @@ fn run(app: &AppHandle, line: &str) {
         }
     }
     println!("[dev] done: {command}");
+}
+
+/// Runs a script in the page of the window with this label.
+fn eval(app: &AppHandle, label: &str, script: &str) {
+    match app.get_webview_window(label) {
+        Some(window) => {
+            if let Err(error) = window.eval(script) {
+                println!("[dev] eval failed: {error}");
+            }
+        }
+        None => println!("[dev] the {label} window is not open"),
+    }
 }
 
 /// Whether the Shelf module runs, and what its `shelf_items` command answers: the names on the shelf, or the error
@@ -163,6 +183,56 @@ fn state(app: &AppHandle) -> String {
     format!("panel: {}", if panel::is_open(app) { "open" } else { "closed" })
 }
 
+/// What can be read of the settings window without clicking it. `sheet` says whether something hangs from its title
+/// bar, as the folder picker does.
+fn settings_state(app: &AppHandle) -> String {
+    let Some(window) = app.get_webview_window(settings_window::LABEL) else {
+        return "settings: closed".into();
+    };
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let size = window.inner_size().map(|size| size.to_logical::<f64>(scale));
+    #[cfg(target_os = "macos")]
+    let sheet = window.ns_window().ok().map(|native| {
+        // SAFETY: Tauri gives the window's own `NSWindow`, which lives as long as `window`, and this runs on the
+        // main thread.
+        let native = unsafe { &*native.cast::<tauri_nspanel::objc2_app_kit::NSWindow>() };
+        native.attachedSheet().is_some()
+    });
+    #[cfg(not(target_os = "macos"))]
+    let sheet = None::<bool>;
+    format!(
+        "settings: open, size {size:?}, focused {:?}, resizable {:?}, sheet {sheet:?}, app active {:?}",
+        window.is_focused(),
+        window.is_resizable(),
+        app_active()
+    )
+}
+
+/// Cancels the folder picker that hangs from the settings window, as its Cancel button does.
+#[cfg(target_os = "macos")]
+fn cancel_picker(app: &AppHandle) {
+    use tauri_nspanel::{
+        objc2::{msg_send, runtime::AnyObject},
+        objc2_app_kit::NSWindow,
+    };
+
+    let window = app.get_webview_window(settings_window::LABEL);
+    let Some(native) = window.and_then(|window| window.ns_window().ok()) else {
+        return;
+    };
+    // SAFETY: Tauri gives the window's own `NSWindow`, and this runs on the main thread. The sheet is the system's
+    // picker, which has a `cancel:` action.
+    unsafe {
+        let native = &*native.cast::<NSWindow>();
+        if let Some(sheet) = native.attachedSheet() {
+            let _: () = msg_send![&*sheet, cancel: std::ptr::null::<AnyObject>()];
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn cancel_picker(_app: &AppHandle) {}
+
 /// Whether the system shows the tray icon, and where.
 #[cfg(target_os = "macos")]
 fn tray_state(app: &AppHandle) -> String {
@@ -191,4 +261,17 @@ fn tray_state(app: &AppHandle) -> String {
         "tray: rect {:?}",
         app.tray_by_id(crate::tray::TRAY).map(|tray| tray.rect())
     )
+}
+
+/// Whether Shelf is the app in front, the one the keyboard goes to.
+#[cfg(target_os = "macos")]
+fn app_active() -> Option<bool> {
+    use tauri_nspanel::{objc2::MainThreadMarker, objc2_app_kit::NSApplication};
+
+    MainThreadMarker::new().map(|main| NSApplication::sharedApplication(main).isActive())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn app_active() -> Option<bool> {
+    None
 }

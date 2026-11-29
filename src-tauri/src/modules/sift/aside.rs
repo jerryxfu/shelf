@@ -104,6 +104,21 @@ impl Aside {
         self.save()
     }
 
+    /// Forgets every file put aside, and removes the list's file.
+    pub fn clear(&mut self) -> io::Result<()> {
+        self.entries.clear();
+        match fs::remove_file(&self.file) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        }
+    }
+
+    /// How many files are only skipped, and how many are hidden.
+    pub fn counts(&self) -> (usize, usize) {
+        let hidden = self.entries.iter().filter(|entry| entry.hidden.is_some()).count();
+        (self.entries.len() - hidden, hidden)
+    }
+
     /// Brings the list up to date with what is in the folder at `now`. It is saved at the next click.
     ///
     /// - A file that left the folder is forgotten, which keeps the list from growing for ever.

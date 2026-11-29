@@ -13,7 +13,8 @@
 //! }
 //! ```
 //!
-//! The folders and the days are set by hand. Sift writes `since` itself, once, the first time it is switched on.
+//! The folders and the days are set in the settings window (`setup.rs`), or by hand. Sift writes `since` itself, once,
+//! the first time it is switched on.
 
 use std::{
     path::{Path, PathBuf},
@@ -24,7 +25,7 @@ use serde::{Deserialize, Serialize};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use super::MODULE;
-use crate::settings::{self, Settings};
+use crate::settings::{self, Loaded, Settings};
 
 /// What the settings file holds for Sift. An empty text means "not set".
 ///
@@ -107,13 +108,7 @@ pub struct Source {
 ///
 /// The first time, there is no `since` yet. `now` becomes it, and it is saved in the settings file in `data`.
 pub fn load(settings: &Settings, data: &Path, now: SystemTime) -> Result<(Config, SystemTime), String> {
-    let mut config: Config = settings.own(MODULE.id).map_err(|problem| {
-        format!(
-            "The \"{}\" part of {} could not be read: {problem}.",
-            MODULE.id,
-            settings::FILE
-        )
-    })?;
+    let mut config = read(settings)?;
 
     if config.since.is_empty() {
         config.since = text(now);
@@ -132,35 +127,77 @@ pub fn load(settings: &Settings, data: &Path, now: SystemTime) -> Result<(Config
     Ok((config, since))
 }
 
+/// The settings file in `data`, read now. No file yet is a file with nothing set. The error says in one line why the
+/// file could not be read.
+pub fn settings_in(data: &Path) -> Result<Settings, String> {
+    match settings::load(data) {
+        Loaded::Found(settings) => Ok(settings),
+        Loaded::Missing => Ok(Settings::default()),
+        Loaded::Unreadable(problem) => Err(format!("{} could not be read: {problem}.", settings::FILE)),
+    }
+}
+
+/// Sift's part of the settings, as the file has it. The error says in one line what is wrong with it.
+pub fn read(settings: &Settings) -> Result<Config, String> {
+    settings.own(MODULE.id).map_err(|problem| {
+        format!(
+            "The \"{}\" part of {} could not be read: {problem}.",
+            MODULE.id,
+            settings::FILE
+        )
+    })
+}
+
+impl Entry {
+    /// The line with its path written out. `None` for a line with no path: it says nothing.
+    pub fn source(&self, home: Option<&Path>) -> Option<Source> {
+        let path = self.path.trim();
+        (!path.is_empty()).then(|| Source {
+            path: expand(path, home),
+            inside: self.inside,
+            name: self.name.trim().to_owned(),
+            keywords: self.keywords.clone(),
+        })
+    }
+}
+
 impl Config {
+    /// The folder new files arrive in: the one the settings name, or else `downloads`.
+    pub fn watched(&self, home: Option<&Path>, downloads: &Path) -> PathBuf {
+        match self.watched_folder.trim() {
+            "" => downloads.to_path_buf(),
+            folder => expand(folder, home),
+        }
+    }
+
     /// The folders as paths. `home` is the person's home folder, for a path written with `~`. `downloads` is the
     /// system's Downloads folder, watched unless the settings name another one.
-    pub fn places(&self, since: SystemTime, home: Option<&Path>, downloads: PathBuf) -> Places {
-        let set = |folder: &str| (!folder.trim().is_empty()).then(|| expand(folder.trim(), home));
-        // A line with no path says nothing, and is passed over.
-        let folders = self.folders.iter().filter_map(|entry| {
-            Some(Source {
-                path: set(&entry.path)?,
-                inside: entry.inside,
-                name: entry.name.trim().to_owned(),
-                keywords: entry.keywords.clone(),
-            })
-        });
+    pub fn places(&self, since: SystemTime, home: Option<&Path>, downloads: &Path) -> Places {
         Places {
-            watched: set(&self.watched_folder).unwrap_or(downloads),
-            folders: folders.collect(),
+            watched: self.watched(home, downloads),
+            // A line with no path is passed over.
+            folders: self.folders.iter().filter_map(|entry| entry.source(home)).collect(),
             since,
             hide_for: (self.hide_days > 0).then(|| Duration::from_secs(u64::from(self.hide_days) * 24 * 60 * 60)),
         }
     }
 }
 
-/// A path as written by hand: `~/School` is `School` in the home folder.
-fn expand(path: &str, home: Option<&Path>) -> PathBuf {
+/// A path as the settings file writes it: `~/School` is `School` in the home folder.
+pub fn expand(path: &str, home: Option<&Path>) -> PathBuf {
     let rest = path.strip_prefix("~/").or_else(|| path.strip_prefix("~\\"));
     match (rest, home) {
         (Some(rest), Some(home)) => home.join(rest),
         _ => PathBuf::from(path),
+    }
+}
+
+/// The other way: a folder as the settings window writes it in the file, with `~` for the home folder. A path is
+/// shorter that way, and reads the same on another machine.
+pub fn written(path: &Path, home: Option<&Path>) -> String {
+    match home.and_then(|home| path.strip_prefix(home).ok()) {
+        Some(rest) if !rest.as_os_str().is_empty() => format!("~{}{}", std::path::MAIN_SEPARATOR, rest.display()),
+        _ => path.display().to_string(),
     }
 }
 
@@ -181,7 +218,7 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
-    use crate::{scratch::Scratch, settings::Loaded};
+    use crate::scratch::Scratch;
 
     /// 26 Nov 2026, 23:50:12 UTC.
     fn a_moment() -> SystemTime {
@@ -189,11 +226,7 @@ mod tests {
     }
 
     fn settings_in(scratch: &Scratch) -> Settings {
-        match settings::load(scratch.dir()) {
-            Loaded::Found(settings) => settings,
-            Loaded::Missing => Settings::default(),
-            Loaded::Unreadable(problem) => panic!("{problem}"),
-        }
+        super::settings_in(scratch.dir()).unwrap()
     }
 
     #[test]
@@ -272,7 +305,7 @@ mod tests {
         let home = Path::new("/home/sam");
         let downloads = PathBuf::from("/home/sam/Downloads");
 
-        let unset = Config::default().places(a_moment(), Some(home), downloads.clone());
+        let unset = Config::default().places(a_moment(), Some(home), &downloads);
         assert_eq!(unset.watched, downloads);
         assert!(unset.folders.is_empty());
         assert_eq!(unset.since, a_moment());
@@ -298,7 +331,7 @@ mod tests {
             hide_days: 0,
             ..Config::default()
         }
-        .places(a_moment(), Some(home), downloads);
+        .places(a_moment(), Some(home), &downloads);
         assert_eq!(set.watched, Path::new("/elsewhere/Inbox"));
         assert_eq!(
             set.folders,
@@ -330,5 +363,13 @@ mod tests {
         assert_eq!(expand("~other/School", Some(home)), Path::new("~other/School"));
         // With no home folder known, the path is left as written.
         assert_eq!(expand("~/School", None), Path::new("~/School"));
+
+        // And back, as the settings window writes a folder that was picked.
+        assert_eq!(
+            expand(&written(Path::new("/home/sam/School/Autumn"), Some(home)), Some(home)),
+            Path::new("/home/sam/School/Autumn")
+        );
+        assert!(written(Path::new("/home/sam/School"), Some(home)).starts_with('~'));
+        assert_eq!(written(Path::new("/elsewhere/Taxes"), Some(home)), "/elsewhere/Taxes");
     }
 }

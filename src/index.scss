@@ -12,6 +12,10 @@
     // A button with words on it, and a card around a file.
     --fill: rgb(0 0 0 / 6%);
     --card: rgb(255 255 255 / 58%);
+    // In the settings window: its sidebar, the knob of a switch, and the gap inside the ring around the chosen theme.
+    --side: rgb(0 0 0 / 4%);
+    --knob: #fff;
+    --gap: #f6f6f8;
     --accent: #0071e3;
     --accent-soft: rgb(0 113 227 / 14%);
     // Done, and "this did not work".
@@ -42,6 +46,9 @@
         --line: rgb(255 255 255 / 14%);
         --fill: rgb(255 255 255 / 10%);
         --card: rgb(255 255 255 / 7%);
+        --side: rgb(255 255 255 / 4%);
+        --knob: #e9e9ee;
+        --gap: #28282a;
         --accent: #0a84ff;
         --accent-soft: rgb(10 132 255 / 24%);
         --ok: #30d158;
@@ -90,7 +97,8 @@ html[data-platform="other"] body {
     background: var(--ground);
 }
 
-button {
+button,
+input {
     font: inherit;
     color: inherit;
 }

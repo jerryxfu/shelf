@@ -14,9 +14,10 @@ model is one of its modules, so nothing you sort ever leaves the machine.
 > previews, a colour per course, Skip and Hide, a summary of the older downloads, and themes. The
 > new view was checked by script, and Jerry tried it by hand on 28 Nov 2026: it works, with two
 > small changes. The same day Sift stopped being only for school: it files into a list of folders
-> that the person sets. Still to come for Sift: the settings window, noticing a file the moment it
-> arrives, and the notification. See
-> [docs/prototype-notes.md](docs/prototype-notes.md). The rest of this file records what has been
+> that the person sets. **The settings window is built** (28 Nov 2026): it sets the modules, the
+> theme and Sift's folders, with no file to edit by hand. It was checked by script, and is to be
+> tried by hand. Still to come for Sift: noticing a file the moment it arrives, and the
+> notification. See [docs/prototype-notes.md](docs/prototype-notes.md). The rest of this file records what has been
 > decided and what is still open.
 
 ## Why
@@ -137,9 +138,8 @@ any folder and is not only for school:
 - **A folder that two lines give is one button,** at the place of the first. The line that names it
   alone says its name and keywords. That is how one course among the others gets keywords.
 - **A line whose folder is not there is passed over.** Sift only stops, and says so, when the
-  list gives no folder at all. The settings window is where a missing folder will be said, on
-  the folder's card. The panel only gets an orange dot on its gear (both decided 28 Nov 2026).
-  Until the window is built, nothing says it.
+  list gives no folder at all. The settings window is where a missing folder is said, on the
+  folder's card. The panel only gets an orange dot on its gear (both decided 28 Nov 2026).
 - **A move to another disk is still refused,** as before. With folders anywhere, that will show
   more often.
 
@@ -165,8 +165,8 @@ How it is built for now. These were chosen to get it working, and each is open:
 
   - `folders` is the list of where Sift files. In a line, `path` is the folder, `inside` says
     that the folders in it are the ones to file into, and `name` and `keywords` are for a folder
-    named alone. Only `path` is needed. Until there is a line, the Sift tab says so, says how to
-    add one, and has a button that shows `settings.json` in Finder.
+    named alone. Only `path` is needed. Until there is a line, the Sift tab says so, and has a
+    button that opens the settings window.
   - `school_folder`, from before 28 Nov 2026, is gone. A settings file that still has it is
     reported in the Sift tab as a key Sift does not know. Nothing converts it.
   - `watched_folder` is where new files arrive. Empty means the Downloads folder.
@@ -174,10 +174,12 @@ How it is built for now. These were chosen to get it working, and each is open:
     arrived after it is new. One that was there before is an older download.
   - `hide_days` is how long a hidden file stays hidden. 0 means for good. A settings file from
     before 28 Nov 2026 does not have the line: it counts as 30, and can be added by hand.
-  - `theme` names the theme for each mode. It is read each time the panel opens. A name Shelf
-    does not know counts as `system`.
-  - A change by hand to Sift's part needs a restart. A slip in the file (a missing comma, a wrong
-    key) is said in the Sift tab, in one line.
+  - `theme` names the theme for each mode. It is read each time a window opens, and when it is
+    changed in the settings window. A name Shelf does not know counts as `system`.
+  - The settings window writes all of this. The file can still be changed by hand: Sift reads
+    its part again each time the settings window shows Sift's page, and at each start. A slip
+    in the file (a missing comma, a wrong key) is said in the Sift tab and in the settings
+    window, and the window never writes over a file it cannot read.
 - **Files put aside** are remembered in a file of their own, `sift-aside.json`, next to the
   settings: the skipped ones, and the hidden ones with the moment they were hidden. Deleting that
   file brings them all back. `sift-skipped.json`, from before 28 Nov 2026, is no longer read and
@@ -205,7 +207,9 @@ Rules Sift follows:
 
 ### The settings window
 
-Decided on 28 Nov 2026 over two mock-ups, kept in [docs/settings](docs/settings/README.md). Not built yet.
+Decided on 28 Nov 2026 over two mock-ups, kept in [docs/settings](docs/settings/README.md). Built
+the same day, checked by script, and to be tried by hand: see
+[docs/prototype-notes.md](docs/prototype-notes.md).
 
 - **A window of its own,** 640 by 480, not a view in the panel: the panel does not take focus, so
   typing in it is awkward. It exists only while it is open.
@@ -232,17 +236,70 @@ Decided on 28 Nov 2026 over two mock-ups, kept in [docs/settings](docs/settings/
 - **A folder on the list that is not there:** its card says so in orange. "Sift" in the sidebar
   and the gear in the panel get an orange dot. The panel shows nothing else about it.
 
-How it will be built. Proposed on 28 Nov 2026, each is open:
+How it is built. The first six were proposed on 28 Nov 2026 and built as proposed. Each is open:
 
 - **Sift takes a change at once,** with no restart: it reads its part of the settings again.
 - **Keywords given to a folder found inside another** are written as a line of their own in
   `"folders"`, as the list already works.
-- **The Sift tab's button "Show settings.json"** becomes "Open Settings".
+- **The Sift tab's button "Show settings.json"** became "Open Settings".
 - **The window's size is fixed.**
 - **On Windows** the window has the system's normal title bar. On macOS the sidebar goes to the
   top, with the three round buttons in it.
 - **One page for both windows.** The page looks at which window it is in, and draws the panel or
   the settings.
+
+Choices made while building, on 28 Nov 2026. Each is open:
+
+- **The window opens on the page that showed last.** From the Sift tab's button, and from the
+  gear when it has its orange dot, it opens on Sift.
+- **Every page reads its part again when the window comes to the front,** so a folder made or
+  removed in Finder shows without closing the window.
+- **A new folder is added at the end, as "This folder".** A folder the list has already is
+  refused, in one line under the list. So is a file.
+- **A folder is written with `~` for the home folder,** as in the examples above.
+- **The line with a found folder's keywords is written right after the line of the folder it is
+  in.** With no keyword left, the line goes.
+- **A card keeps its name and keywords when it is switched to "Folders inside",** where Sift
+  does not use them. A click back on "This folder" finds them again.
+- **Taking a folder of folders off the list** takes the keywords of the folders in it too.
+- **Keywords of a found folder that is gone** show as a card of their own, which says the
+  folder is not there. That is where they can be taken off the list.
+- **A button's colour goes by its place,** counted on the cards in the list's order, as in the
+  panel. While a card is dragged, the colours follow.
+- **Dragging saves once,** when the card is let go. Each other change is saved at once.
+- **A folder dropped on the page counts only on the list or on the watched folder.** Each
+  lights up while a folder is held over it.
+- **Downloads is never written in the file** as the watched folder. Empty means Downloads.
+- **A watched folder that is not there** is said in orange on its card, and counts for the dots.
+- **The orange dots** come for a folder on the list that cannot be used, for a watched folder
+  that is gone, and for settings that cannot be read. Never while Sift is off.
+- **The panel's dot is looked up when the panel opens,** and again when a setting changes.
+- **A module's switch shows a line, "This takes effect when Shelf starts again",** with the
+  Restart button, as long as what the file says is not what runs. Switched back, the line goes.
+- **After Restart the settings window is closed.** It is opened again from the tray.
+- **A theme clicked in the window shows at once in both windows,** the panel too if it is open.
+- **Clearing the action log removes its file.** The next move is number 1 again. An open panel
+  drops its "filed" lines, since their Undo has nothing left to go by.
+- **Clearing the list of files put aside** brings them all back in Sift at once.
+- **Settings that cannot be read** take the place of the page's controls: the page says what is
+  wrong, and has a button that shows the file. Nothing is written until the file is fixed.
+- **Sift reads its part again each time the window shows Sift's page.** So a file fixed by hand
+  counts without a restart: fix it, then come back to the window.
+- **"Settings…" in the tray menu shows the shortcut ⌘,** (Ctrl+, on Windows). It works while
+  the menu is open, as for any menu of a tray icon.
+- **The folder picker hangs from the window's title bar** on macOS (a sheet).
+- **Behind the page, in the `system` theme,** macOS shows the same material as behind the
+  panel. On Windows the page paints a plain background.
+- **Show in Finder, on the Storage page,** shows Shelf's folder with `settings.json` selected.
+
+After Jerry's first try by hand, on 28 Nov 2026:
+
+- **The three states the mock-up did not draw stay as built** (Jerry: "it sounds fine"): settings
+  that cannot be read, a watched folder that is not there, and the orange line under the list for
+  a folder that was refused.
+- **The field "+ keyword" turns into has an X at its right end,** and looks like a keyword being
+  typed. The X and Escape end it without the word. Enter keeps the word and asks for the next. A
+  click elsewhere keeps it and ends. The mock-up had no X. Jerry: "keep the x".
 
 ### Shelf and Expedite
 
@@ -274,13 +331,14 @@ trigger  ->  gather context  ->  ask the AI module (optional)  ->  propose or ac
   core. `"modules"` says which modules are on. A module's own values are under its id, such as
   `"sift"`: the core keeps them without knowing what is in them, so a module can add a value
   without the core changing. The panel's theme is under `"theme"`.
-- **The settings window is next** (decided 28 Nov 2026, it was planned after the AI module). What
-  it holds and how it looks is in [its own section](#the-settings-window).
+- **The settings window** writes that file (built 28 Nov 2026, it was planned after the AI
+  module). What it holds and how it looks is in [its own section](#the-settings-window).
 - **Action log:** kept by the core and shared by all modules. One text file, `actions.jsonl`, with
   one line per action. Undo moves the file back, and refuses if something is in the way.
 - **Where those two files are:** `~/Library/Application Support/net.jerryxf.shelf/` on macOS,
   `%APPDATA%\net.jerryxf.shelf\` on Windows. Sift's list of files put aside is there too.
-- **Interface:** one floating panel. The shelf and Sift each have a view in it.
+- **Interface:** one floating panel, where the shelf and Sift each have a view, and the settings
+  window. Both are the same web page: it draws one or the other.
 - **AI module:** talks to an OpenAI-compatible local server (LM Studio at `http://localhost:1234`).
   Changing the model is a setting.
 - **Core logic has no UI code in it,** so the interface can change without rewriting the modules.
@@ -318,9 +376,9 @@ What follows, in the order agreed on 28 Nov 2026:
 
 1. Try the redesigned Sift tab by hand, and refine it. Done on 28 Nov 2026: see
    [docs/prototype-notes.md](docs/prototype-notes.md).
-2. The settings window, from a mock-up. Its folder picker uses `rfd`, agreed on 28 Nov 2026. It
-   adds 2 packages to the lock file. The Tauri dialog plugin would add 3, and `rfd` is one of
-   them.
+2. The settings window, from a mock-up. Built on 28 Nov 2026, to be tried by hand. Its folder
+   picker uses `rfd`, agreed on 28 Nov 2026. It added 2 packages to the lock file. The Tauri
+   dialog plugin would add 3, and `rfd` is one of them.
 3. The watcher: Sift notices a file when it arrives. One more library (`notify`), agreed.
 4. The notification. One more library.
 5. Step 3: the AI module, plugged into Sift.
@@ -342,6 +400,8 @@ Done since the prototype:
   where Skip was.
 - 28 Nov 2026. Sift files into a list of folders, each with keywords if wanted. The school folder
   and its `Session N` rule are gone.
+- 28 Nov 2026. The settings window: General, Sift and Storage, opened from the tray menu and
+  from a gear in the panel. Sift takes a change with no restart.
 
 What was built and the choices still open are at the end of
 [docs/prototype-notes.md](docs/prototype-notes.md).
@@ -371,14 +431,14 @@ are written into the sections above.
 - **A Trash button on each Sift card.** Wanted, and left for later. The card has room for it,
   next to Show in Finder. It would turn the rule "never deletes" into "never deletes for good",
   and it likely needs a new library.
-- **The action log is never cleared.** A move takes about 200 bytes, and Undo needs its line.
-  Proposed: leave it, and give the settings window a button to clear it, with a warning that past
-  moves can then no longer be undone.
+- **The action log is only cleared by hand.** A move takes about 200 bytes, and Undo needs its
+  line. The settings window has the button to clear it (built 28 Nov 2026), which first says that
+  past moves can then no longer be undone. Nothing clears it by itself.
 - **When a file "arrived".** Today it is when the file was made. An experiment in a side folder
   (`.worktrees/sift-date-added`) uses the date macOS itself keeps. Not decided.
 - **Is a module the settings file does not mention on or off?** Today it is on, and Shelf adds
-  the missing line to the file at the next start. Proposed: keep it. Until there is a settings
-  window, a module that is off by default would be one nobody finds. Sift does nothing, and reads
-  nothing, until a folder is on its list. Worth another look with the settings window.
+  the missing line to the file at the next start. Proposed: keep it. Sift does nothing, and reads
+  nothing, until a folder is on its list. Worth another look now that the settings window shows
+  every module with its switch.
 - **The smaller choices made for the prototype and for the core pieces,** listed in
   [docs/prototype-notes.md](docs/prototype-notes.md).

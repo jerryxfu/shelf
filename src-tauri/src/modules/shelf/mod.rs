@@ -17,6 +17,7 @@ mod items;
 pub const MODULE: Module = Module {
     id: "shelf",
     name: "Shelf",
+    about: "Holds files until you do something with them",
     systems: &[System::MacOs, System::Windows],
 };
 

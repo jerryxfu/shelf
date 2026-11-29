@@ -43,6 +43,8 @@ pub struct Module {
     pub id: &'static str,
     /// Its name for people.
     pub name: &'static str,
+    /// What it does, in a few words, for the settings window.
+    pub about: &'static str,
     /// The systems it works on.
     pub systems: &'static [System],
 }
@@ -104,6 +106,7 @@ mod tests {
         let mac_only = Module {
             id: "mac-only",
             name: "Mac only",
+            about: "Only there to test with",
             systems: &[System::MacOs],
         };
 

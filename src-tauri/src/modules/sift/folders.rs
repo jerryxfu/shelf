@@ -20,13 +20,14 @@ pub struct Folder {
     pub keywords: Vec<String>,
 }
 
-/// The folders to offer, and what went wrong with a line of the list, if anything did.
+/// The folders to offer, and what went wrong with each line of the list that could not be used.
 #[derive(Debug)]
 pub struct Offered {
     /// In the order of the list. The folders found inside one are in alphabetical order.
     pub folders: Vec<Folder>,
-    /// The first line that could not be used: its folder, and why. The other lines are still offered.
-    pub problem: Option<(PathBuf, io::Error)>,
+    /// One per line of the list, in its order: why the line could not be used, or `None` when it could. The other
+    /// lines are still offered.
+    pub problems: Vec<Option<io::Error>>,
 }
 
 /// Reads the list from the disk now.
@@ -36,7 +37,7 @@ pub struct Offered {
 /// gets keywords.
 pub fn offered(sources: &[Source]) -> Offered {
     let mut folders: Vec<Folder> = Vec::new();
-    let mut problem = None;
+    let mut problems = Vec::with_capacity(sources.len());
     // Puts a folder in the list, or finds it there. Gives its place.
     let place = |folders: &mut Vec<Folder>, folder: Folder| {
         if let Some(place) = folders.iter().position(|other| other.path == folder.path) {
@@ -47,7 +48,7 @@ pub fn offered(sources: &[Source]) -> Offered {
     };
 
     for source in sources {
-        if source.inside {
+        let problem = if source.inside {
             match folders_in(&source.path) {
                 Ok(names) => {
                     for name in names {
@@ -58,8 +59,9 @@ pub fn offered(sources: &[Source]) -> Offered {
                         };
                         place(&mut folders, folder);
                     }
+                    None
                 }
-                Err(error) => problem = problem.or(Some((source.path.clone(), error))),
+                Err(error) => Some(error),
             }
         } else if source.path.is_dir() {
             let folder = Folder {
@@ -69,12 +71,13 @@ pub fn offered(sources: &[Source]) -> Offered {
             };
             let place = place(&mut folders, folder.clone());
             folders[place] = folder;
+            None
         } else {
-            let gone = io::Error::from(io::ErrorKind::NotFound);
-            problem = problem.or(Some((source.path.clone(), gone)));
-        }
+            Some(io::Error::from(io::ErrorKind::NotFound))
+        };
+        problems.push(problem);
     }
-    Offered { folders, problem }
+    Offered { folders, problems }
 }
 
 /// What a folder named alone is called: the name the list gives it, or else its own.
@@ -150,7 +153,7 @@ mod tests {
             alone(taxes.clone(), "Taxes", &["invoice"]),
         ]);
 
-        assert!(offered.problem.is_none());
+        assert!(offered.problems.iter().all(Option::is_none));
         assert_eq!(
             names(&offered),
             ["Receipts", "Chimie", "English", "Éthique", "physique", "Taxes"]
@@ -189,15 +192,22 @@ mod tests {
         let gone = scratch.dir().join("nowhere");
 
         let offered = offered(&[
-            inside(gone.clone()),
+            inside(gone),
             alone(taxes, "", &[]),
             alone(scratch.dir().join("nowhere either"), "", &[]),
         ]);
 
         assert_eq!(names(&offered), ["Taxes 2026"]);
-        let (folder, error) = offered.problem.unwrap();
-        assert_eq!(folder, gone);
-        assert_eq!(error.kind(), io::ErrorKind::NotFound);
+        // Each line says for itself whether it could be used: the settings window marks the ones that could not.
+        let kinds: Vec<_> = offered
+            .problems
+            .iter()
+            .map(|problem| problem.as_ref().map(io::Error::kind))
+            .collect();
+        assert_eq!(
+            kinds,
+            [Some(io::ErrorKind::NotFound), None, Some(io::ErrorKind::NotFound)]
+        );
     }
 
     /// Reads a real folder, so it only runs when asked for, with a folder that holds the folders to file into:
@@ -210,6 +220,6 @@ mod tests {
         let offered = offered(&[inside(folder)]);
 
         println!("{:?}", names(&offered));
-        assert!(offered.problem.is_none(), "{:?}", offered.problem);
+        assert!(offered.problems[0].is_none(), "{:?}", offered.problems);
     }
 }

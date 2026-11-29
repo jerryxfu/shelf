@@ -5,8 +5,8 @@ use tauri::{AppHandle, Manager};
 
 use crate::{
     DataDir,
-    modules::{Module, shelf, sift},
-    panel, reveal, settings,
+    modules::{self, Module, shelf, sift},
+    panel,
     theme::{self, Theme},
 };
 
@@ -27,32 +27,27 @@ pub struct Running {
 /// The modules that run and have a view in the panel, in the order the interface shows them.
 #[tauri::command]
 pub fn modules_running(app: AppHandle) -> Vec<Running> {
-    let running = |module: &Module, runs: bool| {
-        runs.then_some(Running {
+    let running = modules::ALL.iter().filter(|module| is_running(&app, module));
+    running
+        .map(|module| Running {
             id: module.id,
             name: module.name,
         })
-    };
-    [
-        running(&shelf::MODULE, shelf::is_running(&app)),
-        running(&sift::MODULE, sift::is_running(&app)),
-    ]
-    .into_iter()
-    .flatten()
-    .collect()
+        .collect()
 }
 
-/// The panel's theme for light mode and for dark mode, read from the settings file now: a change by hand shows the
-/// next time the panel opens.
+/// Whether a module was started.
+pub fn is_running(app: &AppHandle, module: &Module) -> bool {
+    match module.id {
+        id if id == shelf::MODULE.id => shelf::is_running(app),
+        id if id == sift::MODULE.id => sift::is_running(app),
+        _ => false,
+    }
+}
+
+/// The theme for light mode and for dark mode, read from the settings file now. The page asks each time a window
+/// opens, and each time the settings change.
 #[tauri::command(async)]
 pub fn panel_theme(app: AppHandle) -> Theme {
     theme::load(&app.state::<DataDir>().0)
-}
-
-/// Shows the settings file in Finder, or in Explorer on Windows, for the person to open and edit. Until there is a
-/// settings window, this is how someone finds the file.
-#[tauri::command(async)]
-pub fn settings_show(app: AppHandle) -> Result<(), String> {
-    let file = app.state::<DataDir>().0.join(settings::FILE);
-    reveal::show(&file).map_err(|error| format!("Shelf could not show {}: {error}", file.display()))
 }

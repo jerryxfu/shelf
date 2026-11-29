@@ -80,7 +80,7 @@ pub struct Stuck {
     pub message: String,
     /// What to do about it. May be empty.
     pub hint: String,
-    /// Whether the settings file is the place to fix it.
+    /// Whether the settings window is the place to fix it, or to read more about it.
     pub in_settings: bool,
 }
 
@@ -102,7 +102,7 @@ impl Stuck {
     }
 }
 
-const CHECK_FOLDERS: &str = "Check \"folders\" in settings.json, then restart Shelf.";
+const CHECK_FOLDERS: &str = "Check Sift's folders in Settings.";
 
 impl Sift {
     pub fn new(places: Places, settings_problem: Option<String>, aside: Aside) -> Self {
@@ -111,6 +111,21 @@ impl Sift {
             settings_problem,
             aside,
         }
+    }
+
+    /// Takes the settings as they are now, in place of the ones Sift had: a change made in the settings window
+    /// counts from the next look, with no restart. The list of files put aside stays. Says whether anything is
+    /// different.
+    pub fn set(&mut self, places: Places, settings_problem: Option<String>) -> bool {
+        let changed = self.places != places || self.settings_problem != settings_problem;
+        self.places = places;
+        self.settings_problem = settings_problem;
+        changed
+    }
+
+    /// Forgets every file put aside: they all show again. The settings window's Clear button.
+    pub fn clear_aside(&mut self) -> io::Result<()> {
+        self.aside.clear()
     }
 
     /// Looks at the watched folder and at the folders to file into. `now` is the moment of the look: a hidden file
@@ -236,13 +251,12 @@ impl Sift {
     /// The folders to file into, read from the disk now. Never empty.
     fn folders(&self) -> Result<Vec<Folder>, Stuck> {
         if let Some(problem) = &self.settings_problem {
-            return Err(Stuck::in_settings(problem, "Fix it, then restart Shelf."));
+            return Err(Stuck::in_settings(problem, "Fix it in the file, then open Settings."));
         }
         if self.places.folders.is_empty() {
             return Err(Stuck::in_settings(
                 "No folder to file into is set.",
-                "In settings.json, under \"sift\", add one to \"folders\", such as { \"path\": \"~/School\", \
-                 \"inside\": true }. Then restart Shelf.",
+                "Add one in Settings, under Sift.",
             ));
         }
 
@@ -251,11 +265,16 @@ impl Sift {
         if !offered.folders.is_empty() {
             return Ok(offered.folders);
         }
-        Err(match offered.problem {
+        // The first line that could not be used says why.
+        let lines = self.places.folders.iter().zip(offered.problems);
+        let problem = lines
+            .into_iter()
+            .find_map(|(line, problem)| Some((&line.path, problem?)));
+        Err(match problem {
             Some((folder, error)) if error.kind() == io::ErrorKind::NotFound => {
                 Stuck::in_settings(format!("This folder is not there: {}", folder.display()), CHECK_FOLDERS)
             }
-            Some((folder, error)) => cannot_look(&folder, &error),
+            Some((folder, error)) => cannot_look(folder, &error),
             None => Stuck::elsewhere(
                 format!("{} has no folders yet.", self.places.folders[0].path.display()),
                 "Make a folder in it.",
@@ -269,7 +288,7 @@ impl Sift {
         match error.kind() {
             io::ErrorKind::NotFound => Stuck::in_settings(
                 format!("The folder to watch is not there: {}", folder.display()),
-                "Check \"watched_folder\" in settings.json, then restart Shelf.",
+                "Choose another in Settings, under Sift.",
             ),
             _ => cannot_look(folder, error),
         }
@@ -807,7 +826,7 @@ mod tests {
         let stuck = message(sift.list(now()));
 
         assert_eq!(stuck.message, "No folder to file into is set.");
-        assert!(stuck.hint.contains("\"folders\""), "{}", stuck.hint);
+        assert!(stuck.hint.contains("Settings"), "{}", stuck.hint);
         assert!(stuck.in_settings);
     }
 
@@ -863,7 +882,7 @@ mod tests {
             "{}",
             stuck.message
         );
-        assert!(stuck.hint.contains("\"watched_folder\""));
+        assert!(stuck.hint.contains("Settings"));
         assert!(sift.hide_older(now()).is_err());
     }
 }

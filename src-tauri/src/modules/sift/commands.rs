@@ -1,4 +1,5 @@
-//! What the interface can ask Sift to do. A thin layer: the logic is in `listing.rs`.
+//! What the interface can ask Sift to do. A thin layer: the logic is in `listing.rs`, and in `setup.rs` for the
+//! settings window.
 //!
 //! `command(async)` runs a command away from the main thread, which draws the tray and the panel. Looking in a
 //! folder can take a while: the first time, macOS asks the person about Downloads and the look waits for the answer,
@@ -8,13 +9,14 @@
 
 use std::{io, path::PathBuf, sync::Mutex, time::SystemTime};
 
-use tauri::{AppHandle, Manager, ipc::Response};
+use tauri::{AppHandle, Emitter, Manager, ipc::Response};
 
 use super::{
     MODULE, SiftState,
     listing::{self, Listing, Sift},
+    setup::{self, Card, Page, Where},
 };
-use crate::{log::ActionLog, preview, reveal};
+use crate::{log::ActionLog, preview, reveal, settings_window};
 
 /// The side of a file's picture in the view, in points.
 const PICTURE: f64 = 34.0;
@@ -106,6 +108,51 @@ pub fn sift_show_filed(app: AppHandle, action: u64) -> Result<(), String> {
         io::ErrorKind::NotFound => "The file is no longer where Sift put it.".to_owned(),
         _ => format!("Shelf could not show it: {error}"),
     })
+}
+
+/// Sift's page of the settings window, read now. Unlike the commands above, the ones for this page work with the
+/// module off: the list of folders can be set before Sift is switched on.
+///
+/// Sift takes what the file says at the same time. So a change made by hand counts as soon as the page shows it.
+#[tauri::command(async)]
+pub fn sift_settings(app: AppHandle) -> Page {
+    if super::reload(&app) {
+        let _ = app.emit(settings_window::CHANGED, ());
+    }
+    super::with_where(&app, setup::read)
+}
+
+/// Saves the list of folders as the page has it: its order, what each card is, its name and its keywords.
+#[tauri::command(async)]
+pub fn sift_set_folders(app: AppHandle, cards: Vec<Card>) -> Result<Page, String> {
+    change(&app, |at| setup::set_cards(at, &cards))
+}
+
+/// Adds folders at the end of the list: the one the picker gave, or the ones dropped on the list.
+#[tauri::command(async)]
+pub fn sift_add_folders(app: AppHandle, folders: Vec<PathBuf>) -> Result<Page, String> {
+    change(&app, |at| setup::add(at, &folders))
+}
+
+/// Sets the folder new files arrive in. Without one, it is the system's Downloads folder.
+#[tauri::command(async)]
+pub fn sift_set_watched(app: AppHandle, folder: Option<PathBuf>) -> Result<Page, String> {
+    change(&app, |at| setup::set_watched(at, folder.as_deref()))
+}
+
+/// Sets how many days a hidden file stays hidden. 0 means for good.
+#[tauri::command(async)]
+pub fn sift_set_hide_days(app: AppHandle, days: u32) -> Result<Page, String> {
+    change(&app, |at| setup::set_hide_days(at, days))
+}
+
+/// Changes Sift's settings, then has Sift take them at once, and answers with the page as it is now.
+fn change(app: &AppHandle, change: impl FnOnce(&Where) -> Result<(), String>) -> Result<Page, String> {
+    let done = super::with_where(app, change);
+    // Also when it was refused: of several folders to add, some may have been added.
+    super::reload(app);
+    let _ = app.emit(settings_window::CHANGED, ());
+    done.map(|()| super::with_where(app, setup::read))
 }
 
 /// Does something with Sift and gives the result, or an error when the module does not run.

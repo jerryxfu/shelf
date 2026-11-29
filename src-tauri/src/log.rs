@@ -162,6 +162,15 @@ impl ActionLog {
         Ok(action)
     }
 
+    /// Empties the log, by removing its file. The files it moved stay where they are, but none of those moves can
+    /// be undone any more. The next action starts from 1 again.
+    pub fn clear(&mut self) -> io::Result<()> {
+        match fs::remove_file(&self.file) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        }
+    }
+
     /// The log's text. No file yet is an empty log.
     fn read(&self) -> io::Result<String> {
         match fs::read_to_string(&self.file) {

@@ -8,9 +8,8 @@ import {
 } from "./api.ts";
 import Donut, {type Part} from "./Donut.tsx";
 import {colourOf, FileCard, FiledLine, HiddenLine, SkippedLine} from "./FileCard.tsx";
-import {showSettingsFile} from "../panel/api.ts";
 import Shimmer from "../panel/Shimmer.tsx";
-import {fileManager} from "../platform.ts";
+import {onLogCleared, onSettingsChanged, openSettings} from "../settings/api.ts";
 
 type Props = {
     /** Whether Sift is the view that shows. */
@@ -140,10 +139,13 @@ export default function SiftView({active, onCount}: Props) {
     }, []);
 
     // Nothing watches the folder yet. Sift looks when the panel opens and each time this view shows or stops
-    // showing, and after each action below.
+    // showing, after each action below, and when a setting changes: Sift has taken it already.
     useEffect(() => {
         void look();
     }, [active, look]);
+    useEffect(() => onSettingsChanged(() => void look()), [look]);
+    // With the log cleared, a filed line has no move left to undo. The files stay where they went.
+    useEffect(() => onLogCleared(() => setFiled([])), []);
 
     // A folder kept in the cloud can take a while the first time.
     useEffect(() => {
@@ -232,8 +234,8 @@ export default function SiftView({active, onCount}: Props) {
                     <p>{listing.message}</p>
                     {listing.hint && <p className="sift_hint">{listing.hint}</p>}
                     {listing.inSettings && (
-                        <button className="sift_chip" onClick={() => showSettingsFile().catch(console.error)}>
-                            Show settings.json in {fileManager}
+                        <button className="sift_chip" onClick={() => openSettings("sift").catch(console.error)}>
+                            Open Settings
                         </button>
                     )}
                 </div>

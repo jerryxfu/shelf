@@ -14,7 +14,7 @@ export const runningModules = () => invoke<RunningModule[]>("modules_running");
 
 export const hidePanel = () => invoke<void>("panel_hide");
 
-/** The panel's theme for light mode and for dark mode, by name. "system" is the system's own look. */
+/** The theme for light mode and for dark mode, by name. "system" is the system's own look. */
 export type Theme = {
     light: string;
     dark: string;
@@ -22,6 +22,3 @@ export type Theme = {
 
 /** The theme settings.json names, read now. */
 export const panelTheme = () => invoke<Theme>("panel_theme");
-
-/** Shows settings.json in Finder or Explorer, for the person to open and edit. */
-export const showSettingsFile = () => invoke<void>("settings_show");

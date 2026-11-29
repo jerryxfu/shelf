@@ -123,6 +123,19 @@ html[data-platform="other"] .panel {
     }
 }
 
-.panel_close {
+// The way to the settings window, at the right end of the header with the button that hides the panel.
+.panel_gear {
+    position: relative;
     margin-left: auto;
+}
+
+// Something in the settings needs a look: a folder on Sift's list is not there. The dot is all the panel says.
+.panel_badge {
+    position: absolute;
+    top: 1px;
+    right: 0;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--warn);
 }

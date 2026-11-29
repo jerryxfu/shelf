@@ -1,7 +1,8 @@
 # The settings window: design notes
 
-What was drawn before the settings window is built. The decisions themselves are in the
-[main README](../../README.md), under "The settings window".
+What was drawn before the settings window was built. The decisions themselves are in the
+[main README](../../README.md), under "The settings window". What was built from them, and how it
+was checked, is in [prototype-notes.md](../prototype-notes.md).
 
 ## The design rounds
 
@@ -12,7 +13,7 @@ top of each file says what changed from the round before.
 | File          | Date        | What it shows                                                                    |
 |---------------|-------------|----------------------------------------------------------------------------------|
 | `round1.html` | 28 Nov 2026 | The window, its three pages, the two ways in, and a folder that is gone            |
-| `round2.html` | 28 Nov 2026 | The same, with a handle to drag a folder by. **This one is the one to build from** |
+| `round2.html` | 28 Nov 2026 | The same, with a handle to drag a folder by. **The window was built from this one** |
 
 Things a mock-up cannot do, and how it stands in for them:
 

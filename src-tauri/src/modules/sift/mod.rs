@@ -7,20 +7,30 @@
 //! - `aside.rs` remembers the files the person put aside: skipped, or hidden for a while.
 //! - `filing.rs` files one, through the action log, so that it can be undone.
 //! - `listing.rs` puts those together: what the view shows, and what its buttons do.
+//! - `setup.rs` is Sift's page of the settings window: what it shows, and what its controls change.
 //! - `commands.rs` is what the interface may ask.
 //!
-//! All but the last are plain Rust. This file says what the module is, and starts it.
+//! All but the last are plain Rust. This file says what the module is, starts it, and joins it to the core.
 //!
 //! Without a model Sift never guesses. It offers the folders, and the person picks one. Nothing watches the folder
 //! yet: Sift looks when the interface asks.
 
-use std::{path::Path, sync::Mutex, time::SystemTime};
+use std::{io, path::Path, sync::Mutex, time::SystemTime};
 
 use tauri::{AppHandle, Manager};
 
-use self::{aside::Aside, config::Config, listing::Sift};
+use self::{
+    aside::Aside,
+    config::{Config, Places},
+    listing::Sift,
+    setup::Where,
+};
 use super::{Module, System};
-use crate::settings::{self, Settings};
+use crate::{
+    DataDir,
+    settings::{self, Settings},
+    storage::Stored,
+};
 
 mod aside;
 pub mod commands;
@@ -29,11 +39,13 @@ mod filing;
 mod folders;
 mod listing;
 mod order;
+mod setup;
 mod waiting;
 
 pub const MODULE: Module = Module {
     id: "sift",
     name: "Sift",
+    about: "Files your downloads into your folders",
     systems: &[System::MacOs, System::Windows],
 };
 
@@ -53,16 +65,80 @@ pub fn start(app: &AppHandle, settings: &Settings, data: &Path, settings_problem
         Some(problem) => Err(format!("{} could not be read: {problem}.", settings::FILE)),
         None => config::load(settings, data, now),
     };
+    let (places, problem) = places(app, loaded, now);
+    app.manage(SiftState::new(Sift::new(places, problem, Aside::load(data))));
+}
+
+/// Reads Sift's part of the settings file again, so that a change counts at once, with no restart. It is called
+/// after each change made in the settings window, and each time that window shows Sift's page: what the page shows
+/// is what Sift goes by. Says whether anything is different. Does nothing when the module does not run.
+pub fn reload(app: &AppHandle) -> bool {
+    let Some(state) = app.try_state::<SiftState>() else {
+        return false;
+    };
+    let data = &app.state::<DataDir>().0;
+    let now = SystemTime::now();
+    let loaded = config::settings_in(data).and_then(|settings| config::load(&settings, data, now));
+    let (places, problem) = places(app, loaded, now);
+    state.lock().unwrap().set(places, problem)
+}
+
+/// The settings ready to use, and what is wrong with them when they could not be read. Sift then has nothing set.
+fn places(app: &AppHandle, loaded: Result<(Config, SystemTime), String>, now: SystemTime) -> (Places, Option<String>) {
     let (config, since, problem) = match loaded {
         Ok((config, since)) => (config, since, None),
         Err(problem) => (Config::default(), now, Some(problem)),
     };
+    (
+        with_where(app, |at| config.places(since, at.home, at.downloads)),
+        problem,
+    )
+}
 
+/// Does something that needs to know where things are on this machine.
+fn with_where<T>(app: &AppHandle, action: impl FnOnce(&Where) -> T) -> T {
     let paths = app.path();
+    let home = paths.home_dir().ok();
     // An empty path if the system names no Downloads folder: the view then says that the folder is not there.
     let downloads = paths.download_dir().unwrap_or_default();
-    let places = config.places(since, paths.home_dir().ok().as_deref(), downloads);
-    app.manage(SiftState::new(Sift::new(places, problem, Aside::load(data))));
+    action(&Where {
+        data: &app.state::<DataDir>().0,
+        home: home.as_deref(),
+        downloads: &downloads,
+    })
+}
+
+/// Whether something in Sift's settings needs the person: a folder on the list that is not there, or settings that
+/// cannot be read. Never when the module does not run. Looks at the folders, so call it away from the main thread.
+pub fn needs_a_look(app: &AppHandle) -> bool {
+    is_running(app) && with_where(app, |at| setup::read(at).needs_a_look())
+}
+
+/// Sift's own file in the app's data folder, for the settings window's Storage page.
+pub fn stored(data: &Path) -> Stored {
+    let (skipped, hidden) = Aside::load(data).counts();
+    let all = skipped + hidden;
+    Stored {
+        file: aside::FILE,
+        title: "Files put aside",
+        about: "The downloads you skipped or hid.",
+        size: Stored::size_of(data, aside::FILE),
+        detail: format!("{skipped} skipped, {hidden} hidden"),
+        warning: Some(if all == 1 {
+            "The file it lists shows again in Sift.".to_owned()
+        } else {
+            format!("The {all} files it lists all show again in Sift.")
+        }),
+    }
+}
+
+/// Clears that file: every file put aside shows again.
+pub fn clear_stored(app: &AppHandle) -> io::Result<()> {
+    match app.try_state::<SiftState>() {
+        Some(state) => state.lock().unwrap().clear_aside(),
+        // The module does not run: only the file is there to clear.
+        None => Aside::load(&app.state::<DataDir>().0).clear(),
+    }
 }
 
 /// Whether the module was started.

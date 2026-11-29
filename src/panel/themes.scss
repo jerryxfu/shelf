@@ -1,7 +1,8 @@
 @use "sass:list";
 
-// The themes: what the panel paints behind the interface, in place of the system's own look. One is chosen for light
-// mode and one for dark mode in settings.json, under "theme". Their names and which are dark are in theme.ts.
+// The themes: what the panel and the settings window paint behind the interface, in place of the system's own
+// look. One is chosen for light mode and one for dark mode in settings.json, under "theme". Their names and which
+// are dark are in theme.ts.
 //
 // A theme is a mesh, as the hero of Jerry's site has (jerrydev, gradient-meshes.scss): five soft blobs over a base
 // colour. Here it stands still. Glacier and Latte are the site's, six tenths of the way between their two frames.
@@ -16,8 +17,20 @@
         $layers: list.append($layers, radial-gradient(circle at $x $y, $colour $from, transparent $to), $separator: comma);
     }
 
-    [data-theme="#{$name}"] .panel {
+    // Behind each of the two windows, and as the picture to click in the settings window.
+    [data-theme="#{$name}"] .panel,
+    [data-theme="#{$name}"] .settings,
+    .theme_swatch[data-name="#{$name}"] {
         background: $layers, $base;
+    }
+}
+
+// The picture for "system": the plain tone of the system's own look, in the mode it is offered for.
+.theme_swatch[data-name="system"] {
+    background: #f6f6f8;
+
+    &[data-mode="dark"] {
+        background: #28282a;
     }
 }
 
@@ -27,6 +40,7 @@
     --line: rgb(0 0 0 / 13%);
     --fill: rgb(0 0 0 / 7%);
     --card: rgb(255 255 255 / 50%);
+    --gap: rgb(255 255 255 / 70%);
     --part-other: rgb(0 0 0 / 22%);
     --part-hidden: rgb(0 0 0 / 50%);
 
@@ -35,6 +49,7 @@
         --line: rgb(255 255 255 / 14%);
         --fill: rgb(255 255 255 / 12%);
         --card: rgb(255 255 255 / 9%);
+        --gap: rgb(0 0 0 / 55%);
         --part-other: rgb(255 255 255 / 22%);
         --part-hidden: rgb(255 255 255 / 52%);
     }

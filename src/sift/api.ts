@@ -4,6 +4,8 @@
 
 import {invoke} from "@tauri-apps/api/core";
 
+import {inTurn} from "../settings/api.ts";
+
 /** A folder offered for a file. */
 export type Choice = {
     /** The name on its button. */
@@ -52,7 +54,7 @@ export type Listing =
         message: string;
         /** What to do about it. May be empty. */
         hint: string;
-        /** Whether settings.json is the place to fix it. */
+        /** Whether the settings window is the place to fix it, or to read more about it. */
         inSettings: boolean;
     };
 
@@ -93,3 +95,61 @@ export const showFiled = (action: number) => invoke<void>("sift_show_filed", {ac
  * `scale` is the screen's pixels per point.
  */
 export const previewOf = (name: string, scale: number) => invoke<ArrayBuffer>("sift_preview", {name, scale});
+
+// Sift's page of the settings window: src-tauri/src/modules/sift/setup.rs. These work with the module off too.
+
+/** A folder found inside another. */
+export type FoundFolder = {
+    /** Its own name, in the folder it is in. */
+    name: string;
+    keywords: string[];
+    /** The name on its button. */
+    label: string;
+};
+
+/** One card of the list of folders: a line of "folders" in settings.json. */
+export type FolderCard = {
+    /** The folder, as settings.json writes it. */
+    path: string;
+    /** True: the folders inside it are filed into. False: the folder itself is. */
+    inside: boolean;
+    /** The name on its button. Empty means the folder's own name. For a folder by itself. */
+    name: string;
+    /** For a folder by itself. */
+    keywords: string[];
+    /** The folders found inside it, each with its keywords. For a folder of folders. */
+    found: FoundFolder[];
+    /** The folder's own name: the end of its path. */
+    ownName: string;
+    /** Why Sift cannot use this line, in one sentence. `null` when it can. */
+    problem: string | null;
+};
+
+export type SiftSetup = {
+    /** Why Sift's part of settings.json cannot be read, when it cannot. Nothing can be changed then. */
+    problem: string | null;
+    cards: FolderCard[];
+    /** The folder new files arrive in. */
+    watched: {
+        path: string;
+        name: string;
+        /** Whether the person chose it. False for the system's Downloads folder. */
+        chosen: boolean;
+        problem: string | null;
+    };
+    /** How many days a hidden file stays hidden. 0 means for good. */
+    hideDays: number;
+};
+
+export const readSetup = () => invoke<SiftSetup>("sift_settings");
+
+/** Saves the list as it is now: its order, what each card is, its name and its keywords. */
+export const saveFolders = (cards: FolderCard[]) => inTurn(() => invoke<SiftSetup>("sift_set_folders", {cards}));
+
+/** Adds folders at the end of the list, by their full paths. One that is there already is refused. */
+export const addFolders = (folders: string[]) => inTurn(() => invoke<SiftSetup>("sift_add_folders", {folders}));
+
+/** Sets the folder new files arrive in. `null` is the system's Downloads folder. */
+export const setWatched = (folder: string | null) => inTurn(() => invoke<SiftSetup>("sift_set_watched", {folder}));
+
+export const setHideDays = (days: number) => inTurn(() => invoke<SiftSetup>("sift_set_hide_days", {days}));

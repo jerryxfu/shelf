@@ -1,4 +1,4 @@
-import {type PointerEvent, useCallback, useEffect, useRef, useState} from "react";
+import {type PointerEvent, useCallback, useEffect, useLayoutEffect, useRef, useState} from "react";
 import {getCurrentWebview} from "@tauri-apps/api/webview";
 import {Folder, Plus, TriangleAlert} from "lucide-react";
 
@@ -43,6 +43,27 @@ function placesOf(cards: Card[]): {places: number[]; buttons: number} {
     return {places, buttons};
 }
 
+/** How long a card takes to slide to its place, in milliseconds. */
+const SLIDE = 160;
+
+/** Slides a card to its place from where it is drawn now, unless the system asks for less motion. */
+function slide(card: HTMLElement, from: string) {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    card.animate([{transform: from}, {transform: "none"}], {duration: SLIDE, easing: "ease-out"});
+}
+
+/**
+ * Each card of the list, with its top in the window and its height as the list lays them out. A card that is
+ * drawn somewhere else for a moment, held or sliding, still counts where the list has it.
+ */
+function laidOut(list: HTMLElement | null) {
+    if (!list) return [];
+    const top = list.getBoundingClientRect().top - list.offsetTop;
+    return [...list.querySelectorAll<HTMLElement>("[data-card]")].map((card) => (
+        {card, top: top + card.offsetTop, height: card.offsetHeight}
+    ));
+}
+
 /**
  * Sift's page of the settings window: the folders it files into, the folder it watches, and how long a hidden file
  * stays hidden.
@@ -62,6 +83,10 @@ export default function SiftSettings({looks, onChanged}: Props) {
     // The cards as they are now, for the handlers that outlive a draw.
     const cards = useRef<Card[]>([]);
     cards.current = setup?.cards ?? [];
+    // The drag of a card: how far under the card's top the pointer took it, and where the pointer is now.
+    const drag = useRef({offset: 0, y: 0});
+    // Where each card was in the list at the last draw, by its path, and their order.
+    const drawn = useRef({tops: new Map<string, number>(), order: ""});
 
     const read = useCallback(() => {
         readSetup().then(setSetup, (error: unknown) => setNote(String(error))).finally(onChanged);
@@ -110,18 +135,50 @@ export default function SiftSettings({looks, onChanged}: Props) {
         return () => void listening.then((stop) => stop());
     }, [settle]);
 
-    // Dragging a card by its handle. It changes place with its neighbour once the pointer is past the middle of
-    // that neighbour, so cards of different heights do not flip back and forth. The order is saved when it is let go.
+    /** Draws the held card under the pointer, without leaving the list. */
+    const follow = useCallback((path: string) => {
+        const boxes = laidOut(list.current);
+        const box = boxes[cards.current.findIndex((card) => card.path === path)];
+        const first = boxes[0];
+        const last = boxes[boxes.length - 1];
+        if (!box || !first || !last) return;
+        const top = Math.min(Math.max(drag.current.y - drag.current.offset, first.top), last.top + last.height - box.height);
+        box.card.style.transform = `translateY(${top - box.top}px)`;
+    }, []);
+
+    // After each draw: a card whose place in the list changed slides there, and the held card stays under the
+    // pointer.
+    useLayoutEffect(() => {
+        const order = cards.current.map((card) => card.path).join("\n");
+        const changed = drawn.current.order !== "" && drawn.current.order !== order;
+        const tops = new Map<string, number>();
+        laidOut(list.current).forEach(({card}, index) => {
+            const path = cards.current[index]?.path;
+            if (path === undefined) return;
+            const before = drawn.current.tops.get(path);
+            tops.set(path, card.offsetTop);
+            if (changed && path !== held && before !== undefined && before !== card.offsetTop) {
+                slide(card, `translateY(${before - card.offsetTop}px)`);
+            }
+        });
+        drawn.current = {tops, order};
+        if (held !== undefined) follow(held);
+    });
+
+    // Dragging a card by its handle. The card follows the pointer. It changes place with its neighbour once the
+    // pointer is past the middle of that neighbour, so cards of different heights do not flip back and forth. The
+    // order is saved when it is let go.
     useEffect(() => {
         if (held === undefined) return;
         const before = cards.current;
 
         const move = (event: globalThis.PointerEvent) => {
+            drag.current.y = event.clientY;
             const now = cards.current;
-            const boxes = [...(list.current?.querySelectorAll("[data-card]") ?? [])];
+            const boxes = laidOut(list.current);
             const at = now.findIndex((card) => card.path === held);
             const middle = (index: number) => {
-                const box = boxes[index]?.getBoundingClientRect();
+                const box = boxes[index];
                 return box ? box.top + box.height / 2 : undefined;
             };
             const above = middle(at - 1);
@@ -129,7 +186,10 @@ export default function SiftSettings({looks, onChanged}: Props) {
             let to = at;
             if (above !== undefined && event.clientY < above) to = at - 1;
             else if (below !== undefined && event.clientY > below) to = at + 1;
-            if (at === -1 || to === at) return;
+            if (at === -1 || to === at) {
+                follow(held);
+                return;
+            }
 
             const next = [...now];
             next.splice(to, 0, ...next.splice(at, 1));
@@ -137,6 +197,13 @@ export default function SiftSettings({looks, onChanged}: Props) {
             setSetup((setup) => setup && {...setup, cards: next});
         };
         const letGo = () => {
+            // The card slides from where the pointer left it to its place in the list.
+            const card = laidOut(list.current)[cards.current.findIndex((card) => card.path === held)]?.card;
+            if (card) {
+                const from = card.style.transform;
+                card.style.transform = "";
+                if (from) slide(card, from);
+            }
             setHeld(undefined);
             if (cards.current.some((card, index) => card !== before[index])) save(cards.current);
         };
@@ -151,7 +218,7 @@ export default function SiftSettings({looks, onChanged}: Props) {
             window.removeEventListener("pointerup", letGo);
             window.removeEventListener("pointercancel", letGo);
         };
-    }, [held, save]);
+    }, [held, save, follow]);
 
     if (!setup) {
         return (
@@ -184,6 +251,8 @@ export default function SiftSettings({looks, onChanged}: Props) {
     const grab = (card: Card) => (event: PointerEvent) => {
         // No text gets selected on the way.
         event.preventDefault();
+        const top = event.currentTarget.closest("[data-card]")?.getBoundingClientRect().top ?? event.clientY;
+        drag.current = {offset: event.clientY - top, y: event.clientY};
         setHeld(card.path);
     };
     /** Asks for a folder with the system's picker, then does something with it. */

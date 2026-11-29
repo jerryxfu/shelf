@@ -5,7 +5,8 @@
 //! a script in the panel's page. For the settings window: `settings` opens it, `settings <page>` opens it on a page,
 //! `close-settings` closes it, `eval-settings <script>` runs a script in its page, and `cancel-picker` cancels the
 //! folder picker that hangs from it. `state` says which modules run, what their list commands answer, and what can
-//! be read of the panel, the settings window and the tray. A script answers by emitting a `dev-log` event, printed here on standard output:
+//! be read of the panel, the settings window (with whether Shelf is the app in front, and the pointer's shape) and
+//! the tray. A script answers by emitting a `dev-log` event, printed here on standard output:
 //!
 //! ```text
 //! eval window.__TAURI_INTERNALS__.invoke("plugin:event|emit", {event: "dev-log", payload: document.title})
@@ -201,10 +202,11 @@ fn settings_state(app: &AppHandle) -> String {
     #[cfg(not(target_os = "macos"))]
     let sheet = None::<bool>;
     format!(
-        "settings: open, size {size:?}, focused {:?}, resizable {:?}, sheet {sheet:?}, app active {:?}",
+        "settings: open, size {size:?}, focused {:?}, resizable {:?}, sheet {sheet:?}, app active {:?}, pointer {}",
         window.is_focused(),
         window.is_resizable(),
-        app_active()
+        app_active(),
+        pointer()
     )
 }
 
@@ -274,4 +276,31 @@ fn app_active() -> Option<bool> {
 #[cfg(not(target_os = "macos"))]
 fn app_active() -> Option<bool> {
     None
+}
+
+/// The shape Shelf last gave the pointer: what a page asks for with `cursor` only counts once it shows here.
+#[cfg(target_os = "macos")]
+fn pointer() -> &'static str {
+    use tauri_nspanel::objc2::{class, msg_send, runtime::AnyObject};
+
+    // SAFETY: class methods of `NSCursor` that take nothing and give back an object the system keeps.
+    unsafe {
+        let now: *mut AnyObject = msg_send![class!(NSCursor), currentCursor];
+        let arrow: *mut AnyObject = msg_send![class!(NSCursor), arrowCursor];
+        let text: *mut AnyObject = msg_send![class!(NSCursor), IBeamCursor];
+        let open: *mut AnyObject = msg_send![class!(NSCursor), openHandCursor];
+        let closed: *mut AnyObject = msg_send![class!(NSCursor), closedHandCursor];
+        match now {
+            now if now == arrow => "arrow",
+            now if now == text => "text",
+            now if now == open => "open hand",
+            now if now == closed => "closed hand",
+            _ => "another",
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn pointer() -> &'static str {
+    "not read"
 }

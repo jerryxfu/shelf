@@ -178,6 +178,15 @@ html[data-platform="other"] .settings {
     &--warn {
         color: var(--warn);
     }
+
+    // What clearing does, said before it is done. The way out of it is not in red.
+    &--danger {
+        color: var(--danger);
+
+        .set_btn--plain {
+            color: var(--text);
+        }
+    }
 }
 
 .set_text {
@@ -236,11 +245,11 @@ html[data-platform="other"] .settings {
 
     // The one that really clears.
     &--danger {
-        background: var(--warn);
+        background: var(--danger);
         color: #fff;
 
         &:hover {
-            background: var(--warn);
+            background: var(--danger);
             filter: brightness(1.08);
         }
     }

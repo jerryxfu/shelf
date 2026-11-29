@@ -1,8 +1,8 @@
 # The settings window: design notes
 
 What was drawn before the settings window was built. The decisions themselves are in the
-[main README](../../README.md), under "The settings window". What was built from them, and how it
-was checked, is in [prototype-notes.md](../prototype-notes.md).
+[main README](../../README.md), under "The settings window". How it is built and tested is in
+[prototype-notes.md](../prototype-notes.md).
 
 ## The design rounds
 

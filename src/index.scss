@@ -18,9 +18,10 @@
     --gap: #f6f6f8;
     --accent: #0071e3;
     --accent-soft: rgb(0 113 227 / 14%);
-    // Done, and "this did not work".
+    // Done, "this did not work", and a warning before something is cleared for good.
     --ok: #248a3d;
-    --warn: #b25000;
+    --warn: #c85500;
+    --danger: #d70015;
 
     // One colour per folder Sift files into, given by the folder's place in the list, then from the start again.
     --folder-0: #2fb350;
@@ -53,6 +54,7 @@
         --accent-soft: rgb(10 132 255 / 24%);
         --ok: #30d158;
         --warn: #ff9f0a;
+        --danger: #ff453a;
 
         --folder-0: #30d158;
         --folder-1: #bf5af2;

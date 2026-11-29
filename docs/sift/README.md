@@ -1,7 +1,7 @@
 # Sift: design notes
 
 What was drawn before Sift's view was built. The decisions themselves are in the
-[main README](../../README.md), under Sift. What was built and checked is in
+[main README](../../README.md), under Sift. How it is built and tested is in
 [prototype-notes.md](../prototype-notes.md).
 
 ## The design rounds

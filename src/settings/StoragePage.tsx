@@ -63,7 +63,7 @@ export default function StoragePage({looks}: Props) {
                             )}
                         </div>
                         {asking === file.file && (
-                            <div className="set_line set_line--note set_line--warn">
+                            <div className="set_line set_line--note set_line--danger">
                                 <span className="set_text">{file.warning}</span>
                                 <button className="set_btn set_btn--plain" onClick={() => setAsking(undefined)}>
                                     Cancel

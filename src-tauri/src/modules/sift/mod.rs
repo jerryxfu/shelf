@@ -4,6 +4,7 @@
 //! - `folders.rs` reads the folders to file into, from the list in the settings.
 //! - `order.rs` decides which folders come first for a file: the ones named in the file's name, or by a keyword.
 //! - `waiting.rs` lists the files that wait to be filed.
+//! - `watch.rs` watches the watched folder, and says when something in it changed.
 //! - `aside.rs` remembers the files the person put aside: skipped, or hidden for a while.
 //! - `filing.rs` files one, through the action log, so that it can be undone.
 //! - `listing.rs` puts those together: what the view shows, and what its buttons do.
@@ -12,18 +13,21 @@
 //!
 //! All but the last are plain Rust. This file says what the module is, starts it, and joins it to the core.
 //!
-//! Without a model Sift never guesses. It offers the folders, and the person picks one. Nothing watches the folder
-//! yet: Sift looks when the interface asks.
+//! Without a model Sift never guesses. It offers the folders, and the person picks one.
+//!
+//! Sift looks at the folders when the interface asks. While it runs it also watches the watched folder, and tells
+//! the interface when to ask again.
 
-use std::{io, path::Path, sync::Mutex, time::SystemTime};
+use std::{io, path::Path, sync::Mutex, thread, time::SystemTime};
 
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
 use self::{
     aside::Aside,
     config::{Config, Places},
     listing::Sift,
     setup::Where,
+    watch::Watch,
 };
 use super::{Module, System};
 use crate::{
@@ -41,6 +45,7 @@ mod listing;
 mod order;
 mod setup;
 mod waiting;
+mod watch;
 
 pub const MODULE: Module = Module {
     id: "sift",
@@ -49,11 +54,18 @@ pub const MODULE: Module = Module {
     systems: &[System::MacOs, System::Windows],
 };
 
+/// Sent to every window when something changed in the watched folder: a file arrived, left, or was renamed. The
+/// Sift view then looks again.
+const CHANGED: &str = "sift-changed";
+
 /// Sift, shared by the commands. A `Mutex` lets only one of them use it at a time.
 type SiftState = Mutex<Sift>;
 
-/// Starts the module: reads its settings and the list of files put aside. Nothing looks at a folder before the
-/// interface asks.
+/// The watch on the watched folder. `None` while that folder is not there.
+type WatchState = Mutex<Option<Watch>>;
+
+/// Starts the module: reads its settings and the list of files put aside, and starts watching the watched folder.
+/// Nothing reads a folder before the interface asks.
 ///
 /// `settings_problem` says why the settings file could not be read, when it could not. Sift then runs with nothing
 /// set, and its view says what is wrong.
@@ -67,11 +79,58 @@ pub fn start(app: &AppHandle, settings: &Settings, data: &Path, settings_problem
     };
     let (places, problem) = places(app, loaded, now);
     app.manage(SiftState::new(Sift::new(places, problem, Aside::load(data))));
+    app.manage(WatchState::default());
+    // On a thread of its own: this is the main thread, which draws the tray, and a folder kept in the cloud can be
+    // slow to answer.
+    let app = app.clone();
+    thread::spawn(move || watch(&app));
+}
+
+/// Puts the watch on the folder Sift watches now. It is called when Sift starts, after each change of the settings,
+/// and before each look, so a watched folder that was not there is tried again then. Does nothing when the watch is
+/// in place already, or when the module does not run.
+///
+/// With the panel closed no window hears of a change, and nothing more happens.
+fn watch(app: &AppHandle) {
+    let (Some(sift), Some(state)) = (app.try_state::<SiftState>(), app.try_state::<WatchState>()) else {
+        return;
+    };
+    // Held to the end, so that of two calls at once the later one decides.
+    let mut watch = state.lock().unwrap();
+    let folder = sift.lock().unwrap().watched().to_path_buf();
+    if !folder.is_dir() {
+        // The view says that the folder is not there.
+        *watch = None;
+        return;
+    }
+    if watch.as_ref().is_some_and(|watch| watch.folder() == folder) {
+        return;
+    }
+    // The old watch ends first.
+    *watch = None;
+    let hears = app.clone();
+    let started = Watch::start(&folder, move || {
+        let _ = hears.emit(CHANGED, ());
+    });
+    match started {
+        Ok(started) => *watch = Some(started),
+        // Sift still works: it looks when the interface asks, as it did before it watched.
+        Err(error) => eprintln!("could not watch {}: {error}", folder.display()),
+    }
+}
+
+/// The folder being watched, for the test aid. `None` when nothing is.
+#[cfg(feature = "dev-control")]
+pub fn watching(app: &AppHandle) -> Option<std::path::PathBuf> {
+    let state = app.try_state::<WatchState>()?;
+    let watch = state.lock().unwrap();
+    watch.as_ref().map(|watch| watch.folder().to_path_buf())
 }
 
 /// Reads Sift's part of the settings file again, so that a change counts at once, with no restart. It is called
 /// after each change made in the settings window, and each time that window shows Sift's page: what the page shows
-/// is what Sift goes by. Says whether anything is different. Does nothing when the module does not run.
+/// is what Sift goes by. The watch moves with the watched folder. Says whether anything is different. Does nothing
+/// when the module does not run.
 pub fn reload(app: &AppHandle) -> bool {
     let Some(state) = app.try_state::<SiftState>() else {
         return false;
@@ -80,7 +139,9 @@ pub fn reload(app: &AppHandle) -> bool {
     let now = SystemTime::now();
     let loaded = config::settings_in(data).and_then(|settings| config::load(&settings, data, now));
     let (places, problem) = places(app, loaded, now);
-    state.lock().unwrap().set(places, problem)
+    let changed = state.lock().unwrap().set(places, problem);
+    watch(app);
+    changed
 }
 
 /// The settings ready to use, and what is wrong with them when they could not be read. Sift then has nothing set.

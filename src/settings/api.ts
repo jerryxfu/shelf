@@ -93,7 +93,7 @@ export function inTurn<T>(change: () => Promise<T>): Promise<T> {
 }
 
 /** Hears an event from the core. Gives back the way to stop listening, as an effect wants it. */
-function on<T>(event: string, heard: (payload: T) => void): () => void {
+export function on<T>(event: string, heard: (payload: T) => void): () => void {
     const listening = listen<T>(event, ({payload}) => heard(payload));
     return () => void listening.then((stop) => stop());
 }

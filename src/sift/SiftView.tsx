@@ -3,8 +3,8 @@ import {ChevronDown, ChevronUp} from "lucide-react";
 
 import "./SiftView.scss";
 import {
-    type Choice, fileInto, hideFile, hideOlder, type Listing, listFiles, showFile, showFiled, type SiftFile, skipFile,
-    undoFiling, unhideFiles, unskipFile,
+    type Choice, fileInto, hideFile, hideOlder, type Listing, listFiles, onFolderChanged, showFile, showFiled,
+    type SiftFile, skipFile, undoFiling, unhideFiles, unskipFile,
 } from "./api.ts";
 import Donut, {type Part} from "./Donut.tsx";
 import {colourOf, FileCard, FiledLine, HiddenLine, SkippedLine} from "./FileCard.tsx";
@@ -138,12 +138,14 @@ export default function SiftView({active, onCount}: Props) {
             });
     }, []);
 
-    // Nothing watches the folder yet. Sift looks when the panel opens and each time this view shows or stops
-    // showing, after each action below, and when a setting changes: Sift has taken it already.
+    // Sift looks when the panel opens and each time this view shows or stops showing, after each action below, when
+    // a setting changes (Sift has taken it already), and when the core says that the watched folder changed. That
+    // last one also counts while the other view shows, so the number next to Sift's name is right.
     useEffect(() => {
         void look();
     }, [active, look]);
     useEffect(() => onSettingsChanged(() => void look()), [look]);
+    useEffect(() => onFolderChanged(() => void look()), [look]);
     // With the log cleared, a filed line has no move left to undo. The files stay where they went.
     useEffect(() => onLogCleared(() => setFiled([])), []);
 

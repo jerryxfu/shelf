@@ -1,7 +1,8 @@
 //! What the Sift view shows, and what its buttons do. Plain Rust: the commands in `commands.rs` only pass things on.
 //!
 //! Nothing is kept between two looks except the list of files put aside. Each look reads the watched folder and the
-//! folders to file into again, so the view is never behind what is on disk.
+//! folders to file into again, so the view is never behind what is on disk. When to look is not decided here: the
+//! page asks, and `watch.rs` tells it of a change in the watched folder.
 //!
 //! A file in the watched folder is in one of three lists:
 //!
@@ -10,6 +11,7 @@
 //! - **hidden**: it was hidden ("not for a while"), and comes back among the older ones when its time runs out.
 
 use std::{
+    collections::HashMap,
     io,
     path::{Component, Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
@@ -33,6 +35,9 @@ pub struct Sift {
     /// What is wrong with the settings, when they could not be read. Nothing is listed until that is fixed.
     settings_problem: Option<String>,
     aside: Aside,
+    /// When each file Sift filed had arrived, by the id of the move in the action log. Undo gives the file that
+    /// moment back. Kept until Shelf quits: an Undo only exists while the panel that filed the file is open.
+    filed: HashMap<u64, SystemTime>,
 }
 
 /// What the view shows. `tag` writes which of the two it is in the JSON, as `"state": "ready"` or
@@ -110,6 +115,7 @@ impl Sift {
             places,
             settings_problem,
             aside,
+            filed: HashMap::new(),
         }
     }
 
@@ -121,6 +127,11 @@ impl Sift {
         self.places = places;
         self.settings_problem = settings_problem;
         changed
+    }
+
+    /// The folder new files arrive in.
+    pub fn watched(&self) -> &Path {
+        &self.places.watched
     }
 
     /// Forgets every file put aside: they all show again. The settings window's Clear button.
@@ -161,7 +172,7 @@ impl Sift {
     ///
     /// The page names the file by its name, never by a path: it is in the watched folder. The folder must be one of
     /// those the list gives now, whatever the page says.
-    pub fn file(&self, log: &mut ActionLog, name: &str, folder: &Path) -> Result<u64, String> {
+    pub fn file(&mut self, log: &mut ActionLog, name: &str, folder: &Path) -> Result<u64, String> {
         let file = self.in_watched(name)?;
         let folders = self.folders().map_err(|stuck| stuck.message)?;
         let Some(folder) = folders.iter().find(|offered| offered.path == folder) else {
@@ -169,9 +180,23 @@ impl Sift {
             return Err(format!("{gone} is not one of Sift's folders. Nothing was moved."));
         };
 
-        filing::file_into(log, &file, &folder.path)
-            .map(|action| action.id)
-            .map_err(|error| why_not_filed(&error, &folder.name))
+        let arrived = waiting::arrived_at(&file);
+        let action =
+            filing::file_into(log, &file, &folder.path).map_err(|error| why_not_filed(&error, &folder.name))?;
+        if let Some(arrived) = arrived {
+            self.filed.insert(action.id, arrived);
+        }
+        Ok(action.id)
+    }
+
+    /// Puts a filed file back, through the action log, with the moment it had arrived at: it takes its old place in
+    /// the list, and is not a new file because it came back. The error is one plain line for the row.
+    pub fn undo(&mut self, log: &mut ActionLog, action: u64) -> Result<(), String> {
+        let undone = log.undo(action).map_err(|error| why_not_undone(&error))?;
+        if let Some(arrived) = self.filed.remove(&action) {
+            waiting::set_arrived(&undone.to, arrived);
+        }
+        Ok(())
     }
 
     /// Skips the file called `name`: "later". It stays where it is, and joins the older downloads.
@@ -311,12 +336,6 @@ fn cannot_look(folder: &Path, error: &io::Error) -> Stuck {
         ),
         _ => Stuck::elsewhere(format!("Shelf cannot look in {folder}: {error}"), ""),
     }
-}
-
-/// Puts a filed file back, through the action log. The error is one plain line for the row.
-pub fn undo(log: &mut ActionLog, action: u64) -> Result<(), String> {
-    // `map(drop)` throws away the log's line about the undo: nothing needs it here.
-    log.undo(action).map(drop).map_err(|error| why_not_undone(&error))
 }
 
 /// Where a filed file is now: the place the action with this id moved it to.
@@ -584,6 +603,7 @@ mod tests {
         let mut desk = Desk::new("sift-file");
         let path = desk.download("scan_0042.pdf");
         let mut sift = desk.sift(LONG_AGO);
+        let arrived = waiting::arrived_at(&path);
 
         let action = sift
             .file(&mut desk.log, "scan_0042.pdf", &desk.term.join("English"))
@@ -601,11 +621,18 @@ mod tests {
         let written = &desk.log.actions().unwrap()[0];
         assert_eq!((written.id, written.module.as_str()), (action, "sift"));
 
-        undo(&mut desk.log, action).unwrap();
+        // Long enough for a file that came back "just now" to be told from one that arrived before.
+        std::thread::sleep(Duration::from_millis(30));
+        sift.undo(&mut desk.log, action).unwrap();
 
         assert!(path.exists());
         assert_eq!(names(&sift.list(now())), (vec!["scan_0042.pdf"], vec![]));
-        assert_eq!(undo(&mut desk.log, action).unwrap_err(), "This was already undone.");
+        // It arrived when it first did, not when it was put back.
+        assert_eq!(waiting::arrived_at(&path), arrived);
+        assert_eq!(
+            sift.undo(&mut desk.log, action).unwrap_err(),
+            "This was already undone."
+        );
     }
 
     #[test]
@@ -634,7 +661,7 @@ mod tests {
     fn a_folder_that_is_gone_gives_one_plain_line_and_nothing_moves() {
         let mut desk = Desk::new("sift-file-folder-gone");
         let path = desk.download("lab.pdf");
-        let sift = desk.sift(LONG_AGO);
+        let mut sift = desk.sift(LONG_AGO);
         // The folder was there when the row was drawn, and is removed before the click.
         fs::remove_dir(desk.term.join("Chimie")).unwrap();
 
@@ -684,7 +711,7 @@ mod tests {
         let mut desk = Desk::new("sift-file-names-only");
         let outside = desk.scratch.file("outside.txt", "not a download");
         desk.download("lab.pdf");
-        let sift = desk.sift(LONG_AGO);
+        let mut sift = desk.sift(LONG_AGO);
 
         for name in ["../outside.txt", "/etc/hosts", "sub/lab.pdf", "lab.pdf/", "..", ""] {
             assert!(sift.in_watched(name).is_err(), "{name:?} was let through");

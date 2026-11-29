@@ -4,7 +4,7 @@
 
 import {invoke} from "@tauri-apps/api/core";
 
-import {inTurn} from "../settings/api.ts";
+import {inTurn, on} from "../settings/api.ts";
 
 /** A folder offered for a file. */
 export type Choice = {
@@ -60,6 +60,12 @@ export type Listing =
 
 /** Looks at the folders now. */
 export const listFiles = () => invoke<Listing>("sift_list");
+
+/**
+ * Something changed in the watched folder: a file arrived, left, or was renamed. The core watches it
+ * (src-tauri/src/modules/sift/watch.rs) and says so once per burst of changes.
+ */
+export const onFolderChanged = (heard: () => void) => on("sift-changed", heard);
 
 /**
  * Moves a file into a folder: the `path` of one of its choices. Answers with the id of the action in the log, for

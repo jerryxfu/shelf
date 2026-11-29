@@ -1,6 +1,8 @@
 //! The panel: a small window that floats above the others. Each module with a view shows in it: the shelf, Sift.
 //!
 //! It is created when shown and destroyed when hidden, so a hidden panel has no web view: only this process runs.
+//! One exception on macOS: a panel that macOS has watched is only hidden, and shown again later. See
+//! `platform::destroy`.
 //! Everything here must be called on the main thread.
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -99,10 +101,12 @@ fn position(app: &AppHandle) -> Option<LogicalPosition<f64>> {
 #[cfg(target_os = "macos")]
 mod platform {
     use tauri::{
-        AppHandle, LogicalPosition, LogicalSize, Position, Size, WebviewUrl,
+        AppHandle, LogicalPosition, LogicalSize, Manager, Position, Size, WebviewUrl,
         window::{Effect, EffectState, EffectsBuilder},
     };
-    use tauri_nspanel::{CollectionBehavior, ManagerExt, PanelBuilder, PanelLevel, StyleMask, tauri_panel};
+    use tauri_nspanel::{
+        CollectionBehavior, ManagerExt, PanelBuilder, PanelHandle, PanelLevel, StyleMask, tauri_panel,
+    };
 
     use super::{HEIGHT, LABEL, WIDTH};
 
@@ -124,6 +128,19 @@ mod platform {
     }
 
     pub fn create(app: &AppHandle, position: Option<LogicalPosition<f64>>) -> tauri::Result<()> {
+        // A panel that was only hidden (see `destroy`) is shown again, with its page loaded anew: as for a new
+        // panel, the page starts from nothing and reads everything again.
+        if let Ok(panel) = app.get_webview_panel(LABEL) {
+            if let Some(window) = app.get_webview_window(LABEL) {
+                if let Some(position) = position {
+                    let _ = window.set_position(position);
+                }
+                let _ = window.eval("location.reload()");
+            }
+            panel.show();
+            return Ok(());
+        }
+
         let mut builder = PanelBuilder::<_, ShelfPanel>::new(app, LABEL)
             .url(WebviewUrl::App("index.html".into()))
             .title("Shelf")
@@ -162,11 +179,37 @@ mod platform {
         Ok(())
     }
 
+    /// Destroys the panel's window. If macOS has watched the window, it is only hidden: see `was_watched`.
     pub fn destroy(app: &AppHandle) {
-        // Back to a plain window first, so that Tauri can close it as one of its own.
-        if let Some(window) = app.get_webview_panel(LABEL).ok().and_then(|panel| panel.to_window()) {
+        let Ok(panel) = app.get_webview_panel(LABEL) else {
+            return;
+        };
+        if was_watched(&panel) {
+            panel.hide();
+            // The page is loaded anew when the panel shows again. Until then it draws nothing, so that what it
+            // showed last does not flash by.
+            if let Some(window) = app.get_webview_window(LABEL) {
+                let _ = window.eval("document.documentElement.hidden = true");
+            }
+        } else if let Some(window) = panel.to_window() {
+            // Back to a plain window first, so that Tauri can close it as one of its own.
             let _ = window.destroy();
         }
+    }
+
+    /// Whether macOS has watched one of the window's properties ("key-value observing") since it became a panel.
+    /// It does when Shelf is the app in front, as while the settings window is used: it then follows where the
+    /// keyboard goes.
+    ///
+    /// Such a panel must not be turned back into a plain window. macOS files each watcher under the window's
+    /// class. When it later stops watching, it would not find the watcher under the plain class, and that ends
+    /// the app with an error (`NSRangeException`). So that panel is kept, hidden, until Shelf quits.
+    ///
+    /// The sign: macOS gives a watched object a class of its own making, named `NSKVONotifying_` and the real
+    /// class's name, and a window keeps it once it has it.
+    fn was_watched(panel: &PanelHandle<tauri::Wry>) -> bool {
+        let class = panel.as_panel().class().name().to_bytes();
+        class.starts_with(b"NSKVONotifying_")
     }
 }
 

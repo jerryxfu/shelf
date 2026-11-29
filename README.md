@@ -5,10 +5,10 @@ where they belong, and gives you a place to hold files before you do something w
 model is one of its modules, so nothing you sort ever leaves the machine.
 
 > **Status (29 Nov 2026).** On macOS: a tray icon, a floating panel with two tabs (Shelf and
-> Sift), and a settings window. Sift lists the downloads and files one with a click, with Undo.
-> It is small and light: a 3.3 MB app, 15 MB of memory when idle. On Windows it builds but has
-> never been run. Next for Sift: noticing a file the moment it arrives, then the notification,
-> then the AI module. How it is built, tested and measured is in
+> Sift), and a settings window. Sift lists the downloads and files one with a click, with Undo,
+> and notices a file the moment it arrives. It is small and light: a 3.3 MB app, 15 MB of memory
+> when idle. On Windows it builds but has never been run. Next for Sift: the notification, then
+> the AI module. How it is built, tested and measured is in
 > [docs/prototype-notes.md](docs/prototype-notes.md).
 
 ## Why
@@ -90,7 +90,29 @@ The Sift tab, as built. Its six mock-ups are in [docs/sift](docs/sift/README.md)
 - **When a move cannot be done** the card says why in one line, and nothing is renamed or
   replaced: a file of the same name is already there, the folder is on another disk, or it is gone.
 - **Files dropped on the panel go on the shelf,** whichever tab shows.
-- **For now, Sift looks at the folder each time the panel opens.** The watcher comes next.
+
+The watcher, as built:
+
+- **Sift watches the watched folder all the time it runs,** with the system's own watcher. While
+  nothing changes, nothing runs. With Sift switched off there is no watcher.
+- **An open panel shows a new file with no click,** in under half a second, and the number next
+  to Sift is right whichever tab shows. A closed panel reads the folder when it opens.
+- **A burst of changes is one update:** once nothing has changed for 0.3 s, and 2 s after the
+  first change at the latest.
+- **Half-finished downloads and hidden files are passed over,** however often they change.
+- **Only the watched folder itself is watched,** not the folders inside it, nor the folders to
+  file into.
+- **A change of the watched folder in the settings moves the watcher at once.**
+- **A watched folder that is not there is not watched.** The tab says so. Sift tries again each
+  time the panel opens or looks, and each time a setting changes.
+
+When a file "arrived":
+
+- **On macOS it is the moment the file was put in the folder,** the "Date Added" Finder shows. So
+  an old file copied or moved into Downloads is a new file.
+- **Undo gives a file its old moment back.** It takes its place in the list again, and does not
+  count as new because it came back.
+- **On Windows it is still the date the file was made.** Windows keeps no date added.
 
 What a colour means, everywhere:
 
@@ -236,7 +258,8 @@ trigger  ->  gather context  ->  ask the AI module (optional)  ->  propose or ac
   the installer stays small.
 - **Idle cost is low.** Until a window is first opened only the Rust process runs (15 MB).
   Windows are created when shown and destroyed when hidden. After the first one, two small helper
-  processes of the web view stay until the app quits (39 MB in all with nothing open).
+  processes of the web view stay until the app quits (39 MB in all with nothing open). On macOS,
+  once the settings window was used with the panel open, the panel is hidden and not destroyed.
 - **The two web views are different engines,** so the interface is tested on both systems.
 - **Tray, menus, notifications and dialogs are the system's own.**
 
@@ -254,9 +277,8 @@ It passed on macOS on 25 Nov 2026, by script and by hand, so the Swift fallback 
 
 What comes next, in the order agreed on 28 Nov 2026:
 
-1. The watcher: Sift notices a file when it arrives. One more library (`notify`), agreed.
-2. The notification. One more library, not agreed yet.
-3. The AI module, plugged into Sift.
+1. The notification. One more library, not agreed yet.
+2. The AI module, plugged into Sift.
 
 Testing on Windows can be done at any point.
 
@@ -286,8 +308,6 @@ None of these blocks the first version of Sift.
   and it likely needs a new library.
 - **The action log is only cleared by hand,** in the settings window. A move takes about
   200 bytes, and Undo needs its line. Nothing clears it by itself.
-- **When a file "arrived".** Today it is when the file was made. An experiment in a side folder
-  (`.worktrees/sift-date-added`) uses the date macOS itself keeps. Not decided.
 - **Is a module the settings file does not mention on or off?** Today it is on, and Shelf adds
   the missing line to the file at the next start. Proposed: keep it.
 - **The smaller choices and the open points,** listed in [docs/prototype-notes.md](docs/prototype-notes.md).

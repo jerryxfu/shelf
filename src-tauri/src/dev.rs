@@ -4,7 +4,8 @@
 //! One command per line on standard input: `show`, `hide`, `toggle`, `state`, `quit`, and `eval <script>`, which runs
 //! a script in the panel's page. For the settings window: `settings` opens it, `settings <page>` opens it on a page,
 //! `close-settings` closes it, `eval-settings <script>` runs a script in its page, and `cancel-picker` cancels the
-//! folder picker that hangs from it. `state` says which modules run, what their list commands answer, and what can
+//! folder picker that hangs from it. `observe-panel` watches a property of the panel's window, as macOS does at times,
+//! and `unobserve-panel` stops: for testing that a watched panel is hidden and not destroyed. `state` says which modules run, what their list commands answer, and what can
 //! be read of the panel, the settings window (with whether Shelf is the app in front, and the pointer's shape) and
 //! the tray. A script answers by emitting a `dev-log` event, printed here on standard output:
 //!
@@ -81,6 +82,8 @@ fn run(app: &AppHandle, line: &str) {
         }
         "eval-settings" => eval(app, settings_window::LABEL, rest),
         "cancel-picker" => cancel_picker(app),
+        "observe-panel" => observe_panel(app, true),
+        "unobserve-panel" => observe_panel(app, false),
         "" => return,
         other => {
             println!("[dev] unknown command: {other}");
@@ -116,8 +119,8 @@ fn shelf_state(app: &AppHandle) -> String {
     format!("shelf module: {runs}, shelf_items answers {answer:?}")
 }
 
-/// Whether the Sift module runs, and what its `sift_list` command answers, in short. It looks at the folders, as the
-/// view does.
+/// Whether the Sift module runs, what its `sift_list` command answers, in short, and the folder it watches. It looks
+/// at the folders, as the view does.
 fn sift_state(app: &AppHandle) -> String {
     use sift::commands::sift_list;
 
@@ -142,7 +145,10 @@ fn sift_state(app: &AppHandle) -> String {
     } else {
         "not running"
     };
-    format!("sift module: {runs}, sift_list answers {answer}")
+    format!(
+        "sift module: {runs}, sift_list answers {answer}, watching {:?}",
+        sift::watching(app)
+    )
 }
 
 /// What can be read of the panel without clicking it.
@@ -161,8 +167,11 @@ fn state(app: &AppHandle) -> String {
     let frame = native.frame();
     let app_active = MainThreadMarker::new().map(|main| NSApplication::sharedApplication(main).isActive());
 
+    // A panel that macOS has watched is hidden and not destroyed (`panel.rs`).
+    let open = if panel::is_open(app) { "open" } else { "kept hidden" };
+
     format!(
-        "panel: open, class {}, visible {}, non-activating {}, key {}, can become key {}, floating {}, level {}, \
+        "panel: {open}, class {}, visible {}, non-activating {}, key {}, can become key {}, floating {}, level {}, \
          frame {}x{} at {},{}, app active {:?}",
         native.class().name().to_string_lossy(),
         panel.is_visible(),
@@ -234,6 +243,47 @@ fn cancel_picker(app: &AppHandle) {
 
 #[cfg(not(target_os = "macos"))]
 fn cancel_picker(_app: &AppHandle) {}
+
+/// Starts or stops watching the title of the panel's window ("key-value observing"). Once it was watched, `state`
+/// gives the window's class as `NSKVONotifying_ShelfPanel`.
+#[cfg(target_os = "macos")]
+fn observe_panel(app: &AppHandle, on: bool) {
+    use tauri_nspanel::{
+        ManagerExt,
+        objc2::{msg_send, rc::Retained, runtime::NSObject},
+        objc2_foundation::ns_string,
+    };
+
+    // One watcher for the life of the app. It is never told anything: the title does not change.
+    thread_local! {
+        static WATCHER: Retained<NSObject> = NSObject::new();
+    }
+    let Ok(panel) = app.get_webview_panel(panel::LABEL) else {
+        println!("[dev] the panel is not there");
+        return;
+    };
+    let native = panel.as_panel();
+    WATCHER.with(|watcher| {
+        // SAFETY: both are objects that live through the call, on the main thread, and these are `NSObject`'s own
+        // methods for watching a property and for stopping.
+        unsafe {
+            if on {
+                let _: () = msg_send![
+                    native,
+                    addObserver: &**watcher,
+                    forKeyPath: ns_string!("title"),
+                    options: 0usize,
+                    context: std::ptr::null_mut::<std::ffi::c_void>(),
+                ];
+            } else {
+                let _: () = msg_send![native, removeObserver: &**watcher, forKeyPath: ns_string!("title")];
+            }
+        }
+    });
+}
+
+#[cfg(not(target_os = "macos"))]
+fn observe_panel(_app: &AppHandle, _on: bool) {}
 
 /// Whether the system shows the tray icon, and where.
 #[cfg(target_os = "macos")]

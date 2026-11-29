@@ -39,7 +39,7 @@ That takes about 50 seconds and writes `src-tauri/target/release/bundle/macos/Sh
 | `src-tauri/src/lib.rs`            | The glue: reads the settings, starts the modules that run, builds the tray |
 | `src-tauri/src/modules/mod.rs`    | The list of modules, and which of them run                                |
 | `src-tauri/src/modules/shelf/`    | The Shelf module. `items.rs` is the shelf itself                          |
-| `src-tauri/src/modules/sift/`     | The Sift module. `listing.rs` is the one to read first: what the view shows and what its buttons do. `folders.rs` reads the list of folders, `order.rs` finds names, `setup.rs` is its page of the settings |
+| `src-tauri/src/modules/sift/`     | The Sift module. `listing.rs` is the one to read first: what the view shows and what its buttons do. `folders.rs` reads the list of folders, `order.rs` finds names, `watch.rs` watches the watched folder, `setup.rs` is its page of the settings |
 | `src-tauri/src/settings.rs`       | The settings file, and each module's own values in it                     |
 | `src-tauri/src/log.rs`            | The action log: move, rename, undo                                        |
 | `src-tauri/src/panel.rs`          | The panel's window: create, place, destroy. One part per system           |
@@ -83,9 +83,13 @@ Beyond Tauri itself (2.12.7: Tauri 3 is in alpha, stay on 2 for now).
 | `tauri-plugin-drag`             | 2.1.1   | Dragging files out                       | By CrabNebula, run by Tauri maintainers. Small  |
 | `tauri-nspanel`                 | 2.1.1   | A panel that does not take focus (macOS) | One maintainer. Used by several known apps      |
 | `rfd`                           | 0.18.0  | The folder picker                        | Added 2 packages. The Tauri dialog plugin adds 3 |
+| `notify`                        | 9.0.0   | Watching the watched folder              | Added 4 packages on macOS, 3 on Windows         |
 | `objc2-quick-look-thumbnailing` | 0.3.2   | Finder's previews (macOS)                | 9 KB. Only describes macOS's functions to Rust  |
 
 - **Dragging files in needs no plugin.** Tauri gives the dropped files' paths itself.
+- **`notify` uses each system's own watcher:** FSEvents on macOS, ReadDirectoryChangesW on Windows. Its four
+  packages are `notify`, `notify-types`, `xxhash-rust` and, on macOS, `objc2-core-services`. `Cargo.lock` names
+  four more, for Linux and BSD. They are never downloaded here.
 - **Why `tauri-nspanel`:** a normal Tauri window on macOS activates the app when clicked, so the app in use
   would lose its menu bar and its focus. Tauri's `focusable(false)` does not prevent that on macOS. Only an
   `NSPanel` with the "non-activating" style does. On Windows the plugin is not used: `focusable(false)` is enough.
@@ -115,6 +119,12 @@ Beyond Tauri itself (2.12.7: Tauri 3 is in alpha, stay on 2 for now).
 11. **pnpm 12 refuses to install while a package's build script is unreviewed.** `pnpm-workspace.yaml` marks
     `@parcel/watcher` (an optional part of Sass) as not allowed.
 12. **An invisible 500 by 500 window** belonging to Shelf appears after the first Show and stays. Not looked into.
+13. **A panel that macOS has watched cannot be destroyed.** While Shelf is the app in front, as when the
+    settings window is used, macOS watches the panel's window to follow the keyboard. Turning that window back
+    into a plain one, which destroying needs, then ends the app with an `NSRangeException` a moment later. So
+    `panel.rs` only hides such a panel, and shows it again with its page loaded anew. Its web view stays until
+    Shelf quits. The sign is the window's class name, which starts with `NSKVONotifying_`. It is a fault in how
+    `tauri-nspanel` turns a panel back, not reported to them yet.
 
 ## Open: the settings window and the keyboard
 
@@ -136,6 +146,8 @@ Seen by Jerry on 28 and 29 Nov 2026, and not explained yet.
   `state` says `app active` and the pointer's shape.
 - **A fix others report for that:** give Shelf a Dock icon while the settings window is open, then take it
   away. Not tried, and a choice for Jerry.
+- **A lead, from scripted runs on 29 Nov:** with the panel open, the panel was the window with the keyboard
+  while the settings window was open, in 9 runs of 9. Not tried by hand, nor with the panel closed.
 - **Changed meanwhile:** the handle's hover is darker, since the old one was faint on so small a box.
 
 ## How it is tested without a mouse
@@ -147,11 +159,14 @@ By script:
 - **The test aid.** `cargo build --features dev-control` adds commands read from standard input. Run the built
   binary itself (`src-tauri/target/debug/shelf`, with `pnpm dev` serving the page): `pnpm tauri dev` does not
   pass standard input on.
-  - For the panel: `show`, `hide`, `toggle`, `eval <script>`.
+  - For the panel: `show`, `hide`, `toggle`, `eval <script>`. `observe-panel` and `unobserve-panel` watch its
+    window as macOS does at times (point 13 above).
   - For the settings window: `settings`, `settings <page>`, `close-settings`, `eval-settings <script>`,
     `cancel-picker`.
-  - `state` says which modules run, what their lists answer, the menu's text, and for each window what can be
-    read of it. `quit` ends the app.
+  - `state` says which modules run, what their lists answer, the folder Sift watches, the menu's text, and for
+    each window what can be read of it. `quit` ends the app.
+  - Give the commands through something that stays open, such as `tail -f` on a file. When standard input
+    closes, the app reads no more commands.
 - **`SHELF_DATA_DIR`** names a scratch folder for Shelf's own files, in such a build only. Sift is always tested
   on scratch folders with made-up names, never on the real Downloads.
 - **A drop is simulated** where Tauri hands it to the page. A real drag from Finder is for the hand.
@@ -191,16 +206,19 @@ pnpm type-check
 - **The Windows linter runs from the Mac.** It links nothing. This Mac has no Windows resource compiler, so a
   stand-in takes its place, named in `RC_x86_64_pc_windows_msvc`: it says it is GNU windres when asked with
   `-V`, and writes an empty file at the path after `--output`. It does not cover the test aid.
-- **Tests are few on purpose:** only the ones that protect a real behaviour. 91 today.
+- **Tests are few on purpose:** only the ones that protect a real behaviour. 95 today. One of them watches a
+  real scratch folder, and takes two seconds.
 
 By hand, by Jerry: anything that needs a real pointer or the eyes. So far: the prototype (25 Nov 2026), the
-Sift tab (27 and 28 Nov) and the settings window (29 Nov, all eleven points). What came out of each is built.
+Sift tab (27 and 28 Nov), the settings window (29 Nov, all eleven points), and the watcher with date added
+and the panel's X (29 Nov). What came out of each is built.
 
 ## Not checked yet
 
 - **Windows,** beyond the linter and a build on GitHub. See [windows-checklist.md](windows-checklist.md).
 - **The two questions macOS asks,** about Downloads and about a folder kept in the cloud, in the packaged app.
 - **"Use Downloads"** in the settings window, by script: no session reads the real Downloads.
+- **The watcher on a folder kept in the cloud.** It works on the real Downloads, with a browser's downloads.
 - **A file hidden for 30 days coming back.** Unit tested with a made-up clock.
 - **The Shimmer and the spinner in the app.** Nothing was slow enough on scratch folders to show them.
 - **Hundreds of older downloads.** They are all sent to the page and drawn in the sheet.
@@ -237,10 +255,18 @@ Sift:
   progress (`.crdownload`, `.part`, `.partial`, `.download`, `.opdownload`). Firefox keeps an empty file under
   the final name while it downloads.
 - A file put aside is known by its name and the moment it arrived, so a later download of the same name shows.
+- On macOS that moment is the system's "date added", read with `getattrlist` in `waiting.rs`: a few lines of
+  `unsafe` Rust and no library. Where a disk keeps no such date, it is the date the file was made.
+- Sift remembers when each file it filed had arrived, until Shelf quits. Undo writes that date back with
+  `setattrlist`, since moving the file back would make it "added" just now.
 - The page names a file by its name and a folder by the path the core gave. The core checks the path against
   the list as it is at that moment.
 - Sift's commands run away from the main thread: a look in a folder can wait on a question from macOS or on a
   slow cloud folder.
+- The watcher says only "look again", once per burst, to every window (`sift-changed`). The page then asks for
+  the list as it does after a click. A change counts when it is about a file the list could show.
+- The watcher is put in place when Sift starts, after each change of the settings, and before each look. That
+  last one is how a watched folder that was not there gets tried again.
 - The reason written in the action log is "You chose" and the folder's own name, not the name on its button.
 - A hidden file comes back as an older download, never as a new one. Undo of Hide all brings back what Hide all
   hid, not what was hidden before.
@@ -279,10 +305,12 @@ The settings window:
   stays moved and unlogged.
 - **Two copies of Shelf running at once** could give two actions the same id. Nothing stops a second copy.
 - **Moves between disks are refused.** A friend with OneDrive on a second drive would hit it.
-- **"Arrived" is when the file was made.** A file moved into Downloads from elsewhere counts as an older
-  download. macOS keeps a real "date added", tried in a side folder (`.worktrees/sift-date-added`).
-- **A change in Downloads while the panel is open** shows only after a click or a change of tab. The watcher
-  is next.
+- **On Windows, "arrived" is when the file was made.** A file moved into Downloads from elsewhere counts as an
+  older download there.
+- **A new folder to file into** shows at the next look, not at once: only the watched folder is watched.
+- **On Windows, a watched folder that is removed and made again** is no longer watched, says `notify`, and
+  Sift does not know it. A restart, or a change of the watched folder, watches it again. On macOS the watch
+  holds.
 - **An Undo the line can no longer honour** (the file was moved on by hand) stays until the panel closes.
 - **After Restart, the settings window is closed.** The new process does not know it was asked for.
 - **A module's switch needs a restart.**
@@ -296,8 +324,6 @@ The settings window:
 
 From a web search on 26 Nov 2026. None of it has been tried in Shelf, and the library counts are estimates.
 
-- **Watching a folder:** the `notify` library (9.0.0) adds about 4 small libraries on macOS and 3 on Windows,
-  and uses each system's own watcher. Agreed with Jerry. It is a download, so ask first.
 - **Notifications:** the official Tauri plugin carries buttons on desktop since 2.6.0 (Oct 2026). On macOS it
   uses an old Apple API, and nothing confirms that it works on macOS 26 or 27. Not agreed yet.
 - **A rename that can never replace a file** exists on both systems (`renamex_np` with `RENAME_EXCL` on macOS,

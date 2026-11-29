@@ -22,8 +22,11 @@ use crate::{log::ActionLog, preview, reveal, settings_window};
 const PICTURE: f64 = 34.0;
 
 /// The files in the watched folder: new, older and hidden. Looks at the folders now.
+///
+/// Also makes sure the watched folder is being watched: one that was not there before is tried again at each look.
 #[tauri::command(async)]
 pub fn sift_list(app: AppHandle) -> Result<Listing, String> {
+    super::watch(&app);
     with_sift(&app, |sift| Ok(sift.list(SystemTime::now())))
 }
 
@@ -40,10 +43,10 @@ pub fn sift_file(app: AppHandle, name: String, folder: PathBuf) -> Result<u64, S
 /// Puts a filed file back where it was.
 #[tauri::command(async)]
 pub fn sift_undo(app: AppHandle, action: u64) -> Result<(), String> {
-    // Only to answer with the same error as the others when the module is off.
-    with_sift(&app, |_| Ok(()))?;
-    let log = app.state::<Mutex<ActionLog>>();
-    listing::undo(&mut log.lock().unwrap(), action)
+    with_sift(&app, |sift| {
+        let log = app.state::<Mutex<ActionLog>>();
+        sift.undo(&mut log.lock().unwrap(), action)
+    })
 }
 
 /// Skips a new file: "later". It stays where it is, and joins the older downloads.

@@ -14,10 +14,11 @@ export type PageId = "general" | "sift" | "storage";
 export const openSettings = (page?: PageId) => invoke<void>("settings_open", {page});
 
 /**
- * The pages that have something for the person to look at, by id: "sift" when a folder on its list is not there.
- * The gear in the panel and the page's name in the sidebar get an orange dot.
+ * The pages that have something for the person to look at, by id: "sift" when a folder on its list is not there,
+ * "storage" when one of Shelf's own files has grown large. The gear in the panel and the page's name in the sidebar
+ * get an orange dot.
  */
-export const pagesToLookAt = () => invoke<string[]>("settings_need_a_look");
+export const pagesToLookAt = () => invoke<PageId[]>("settings_need_a_look");
 
 /** A module and its switch. */
 export type ModuleSwitch = {
@@ -65,6 +66,8 @@ export type StoredFile = {
     detail: string;
     /** What clearing it does. `null` for a file that is not cleared from here. */
     warning: string | null;
+    /** Whether it has grown large enough to say so, in orange. */
+    large: boolean;
 };
 
 export type Storage = {
@@ -103,6 +106,9 @@ export const onSettingsChanged = (heard: () => void) => on("settings-changed", h
 
 /** The action log was cleared: the moves it listed can no longer be undone. */
 export const onLogCleared = (heard: () => void) => on("log-cleared", heard);
+
+/** The panel is open, and was asked to show a tab: `askedTab` says which. */
+export const onTabAsked = (heard: () => void) => on("panel-tab", heard);
 
 /** The settings window is open, and was asked for again with a page to show. */
 export const onPageAsked = (heard: (page: string) => void) => on("settings-page", heard);

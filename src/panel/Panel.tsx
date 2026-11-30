@@ -2,8 +2,8 @@ import {useCallback, useEffect, useState} from "react";
 import {Settings, X} from "lucide-react";
 
 import "./Panel.scss";
-import {hidePanel, type RunningModule, runningModules} from "./api.ts";
-import {onSettingsChanged, openSettings, pagesToLookAt} from "../settings/api.ts";
+import {askedTab, hidePanel, type RunningModule, runningModules} from "./api.ts";
+import {onSettingsChanged, onTabAsked, openSettings, type PageId, pagesToLookAt} from "../settings/api.ts";
 import ShelfView from "../shelf/ShelfView.tsx";
 import SiftView from "../sift/SiftView.tsx";
 
@@ -26,7 +26,7 @@ export default function Panel() {
     // True while files from another app are held over the panel.
     const [receiving, setReceiving] = useState(false);
     // The pages of the settings window that need a look. The gear then has an orange dot, and opens on the first.
-    const [toLookAt, setToLookAt] = useState<string[]>([]);
+    const [toLookAt, setToLookAt] = useState<PageId[]>([]);
 
     useEffect(() => {
         runningModules().then((running) => setModules(running.filter((module) => VIEWS.includes(module.id))),
@@ -41,6 +41,12 @@ export default function Panel() {
         setChosen(id);
         localStorage.setItem(CHOSEN, id);
     }, []);
+    // A tab that was asked for comes before the one used last: as the panel opens, and while it is open.
+    useEffect(() => {
+        const take = () => askedTab().then((tab) => tab && choose(tab), console.error);
+        void take();
+        return onTabAsked(() => void take());
+    }, [choose]);
     const setCount = useCallback((id: string, count: number) => {
         setCounts((counts) => (counts[id] === count ? counts : {...counts, [id]: count}));
     }, []);
@@ -73,9 +79,9 @@ export default function Panel() {
                     </div>
                 )}
                 <button className="panel_button panel_gear"
-                        onClick={() => openSettings(toLookAt.includes("sift") ? "sift" : undefined).catch(console.error)}
+                        onClick={() => openSettings(toLookAt[0]).catch(console.error)}
                         aria-label="Settings"
-                        title={toLookAt.length > 0 ? "Settings. A folder on Sift's list is not there." : "Settings"}>
+                        title={toLookAt.length > 0 ? "Settings. Something there needs a look." : "Settings"}>
                     <Settings size={14} aria-hidden/>
                     {toLookAt.length > 0 && <i className="panel_badge"/>}
                 </button>

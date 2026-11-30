@@ -37,7 +37,7 @@ export default function Settings() {
     // `null` until the core has answered once.
     const [general, setGeneral] = useState<General | null>(null);
     // The pages with an orange dot next to their name.
-    const [toLookAt, setToLookAt] = useState<string[]>([]);
+    const [toLookAt, setToLookAt] = useState<PageId[]>([]);
     // Counts the times the window came to the front. A page reads its part again when it changes.
     const [looks, setLooks] = useState(0);
 
@@ -95,7 +95,7 @@ export default function Settings() {
             <main className="set_page">
                 {page === "general" && general && <GeneralPage general={general} onChanged={changed}/>}
                 {page === "sift" && <SiftSettings looks={looks} onChanged={refresh}/>}
-                {page === "storage" && <StoragePage looks={looks}/>}
+                {page === "storage" && <StoragePage looks={looks} onChanged={refresh}/>}
             </main>
         </div>
     );

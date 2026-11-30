@@ -17,6 +17,13 @@ pub fn panel_hide(app: AppHandle) -> tauri::Result<()> {
     app.run_on_main_thread(move || panel::hide(&handle))
 }
 
+/// The tab the panel was asked to show, by its module's id. `None` most of the time: the page then shows the tab used
+/// last. The page asks as it starts, and when it is told that a tab was asked for.
+#[tauri::command]
+pub fn panel_asked_tab(app: AppHandle) -> Option<&'static str> {
+    panel::take_asked(&app)
+}
+
 /// A module that runs, as the interface needs it: `id` to know which view to show, `name` to label it.
 #[derive(Serialize)]
 pub struct Running {

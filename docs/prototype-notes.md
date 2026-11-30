@@ -39,13 +39,14 @@ That takes about 50 seconds and writes `src-tauri/target/release/bundle/macos/Sh
 | `src-tauri/src/lib.rs`            | The glue: reads the settings, starts the modules that run, builds the tray |
 | `src-tauri/src/modules/mod.rs`    | The list of modules, and which of them run                                |
 | `src-tauri/src/modules/shelf/`    | The Shelf module. `items.rs` is the shelf itself                          |
-| `src-tauri/src/modules/sift/`     | The Sift module. `listing.rs` is the one to read first: what the view shows and what its buttons do. `folders.rs` reads the list of folders, `order.rs` finds names, `watch.rs` watches the watched folder, `setup.rs` is its page of the settings |
+| `src-tauri/src/modules/sift/`     | The Sift module. `listing.rs` is the one to read first: what the view shows and what its buttons do. `folders.rs` reads the list of folders, `order.rs` finds names, `watch.rs` watches the watched folder, `announce.rs` decides what a notification says, `setup.rs` is its page of the settings |
 | `src-tauri/src/settings.rs`       | The settings file, and each module's own values in it                     |
 | `src-tauri/src/log.rs`            | The action log: move, rename, undo                                        |
 | `src-tauri/src/panel.rs`          | The panel's window: create, place, destroy. One part per system           |
 | `src-tauri/src/settings_window.rs`| The settings window, General, and the folder picker                       |
 | `src-tauri/src/storage.rs`        | Shelf's own files, for the Storage page                                   |
 | `src-tauri/src/tray.rs`           | The tray icon and its menu                                                |
+| `src-tauri/src/notify.rs`         | System notifications: post one, hear its clicks. macOS only for now       |
 | `src-tauri/src/reveal.rs`, `preview.rs`, `theme.rs` | Show in Finder, a file's picture (macOS only for now), the theme's names |
 | `src-tauri/src/dev.rs`            | The test aid, only built with `--features dev-control`                    |
 
@@ -68,7 +69,7 @@ Shelf and the WebKit helper processes that work for it.
 
 - **Processor when idle:** 0 % in all three states.
 - **Reopening the panel:** about 65 ms from Show to the list being painted.
-- **App size:** `Shelf.app` is 3.3 MB, and 1.6 MB zipped. Apple Silicon only.
+- **App size:** `Shelf.app` is 3.7 MB (3.3 MB for the prototype, 1.6 MB zipped). Apple Silicon only.
 - **Interface bundle:** 282 KB of JavaScript (86 KB gzipped) and 21 KB of styles, with the settings window.
   The prototype had 247 KB.
 - **Windows installer:** 1.2 MB (built on GitHub, not yet run).
@@ -85,6 +86,7 @@ Beyond Tauri itself (2.12.7: Tauri 3 is in alpha, stay on 2 for now).
 | `rfd`                           | 0.18.0  | The folder picker                        | Added 2 packages. The Tauri dialog plugin adds 3 |
 | `notify`                        | 9.0.0   | Watching the watched folder              | Added 4 packages on macOS, 3 on Windows         |
 | `objc2-quick-look-thumbnailing` | 0.3.2   | Finder's previews (macOS)                | 9 KB. Only describes macOS's functions to Rust  |
+| `objc2-user-notifications`      | 0.3.2   | System notifications (macOS)             | 12 KB. The same. Was in `Cargo.lock` already    |
 
 - **Dragging files in needs no plugin.** Tauri gives the dropped files' paths itself.
 - **`notify` uses each system's own watcher:** FSEvents on macOS, ReadDirectoryChangesW on Windows. Its four
@@ -125,6 +127,16 @@ Beyond Tauri itself (2.12.7: Tauri 3 is in alpha, stay on 2 for now).
     `panel.rs` only hides such a panel, and shows it again with its page loaded anew. Its web view stays until
     Shelf quits. The sign is the window's class name, which starts with `NSKVONotifying_`. It is a fault in how
     `tauri-nspanel` turns a panel back, not reported to them yet.
+14. **A debug build with no dev server shows an empty panel.** Its page comes from `localhost:1420`. A test build
+    left running after `pnpm tauri dev` was stopped has an icon in the menu bar and nothing to show.
+15. **macOS only lets a sealed app bundle post notifications.** A bare program that asks for the notification
+    centre is ended on the spot, so `notify.rs` looks for a bundle first. An app whose signature covers the
+    program alone, which is what the build made before, is refused with "UNErrorDomain error 1" and the person
+    is never asked. `"signingIdentity": "-"` in `tauri.conf.json` has the build sign the whole bundle, with no
+    certificate. The permission held from one build to the next.
+16. **A button's words belong to a kind of notification, not to one notification.** macOS wants the kinds named
+    ahead. `notify.rs` makes a kind per button text ("Move to Physique") the first time it is used, and gives
+    macOS the whole list again.
 
 ## Open: the settings window and the keyboard
 
@@ -164,11 +176,21 @@ By script:
   - For the settings window: `settings`, `settings <page>`, `close-settings`, `eval-settings <script>`,
     `cancel-picker`.
   - `state` says which modules run, what their lists answer, the folder Sift watches, the menu's text, and for
-    each window what can be read of it. `quit` ends the app.
+    each window what can be read of it. `tray` says only whether the icon has its dot: `state` asks Sift for
+    its list, and that look sets the dot. `quit` ends the app.
+  - For notifications: `notify-state` says whether Shelf may post, `notify-test` posts a made-up one, and
+    `notify-click <name>` is a click on the notification of that name, `notify-click <name>|<action>` one on its
+    button (`sift-move`, `sift-undo`). Every step is said on a `[notify]` line. The plain test build posts
+    nothing and says what it would post, which is enough to check Sift's side. To post for real, build
+    `Shelf.app` with `pnpm tauri build --bundles app --features dev-control -- --offline` and run
+    `Shelf.app/Contents/MacOS/shelf` itself.
   - Give the commands through something that stays open, such as `tail -f` on a file. When standard input
     closes, the app reads no more commands.
 - **`SHELF_DATA_DIR`** names a scratch folder for Shelf's own files, in such a build only. Sift is always tested
   on scratch folders with made-up names, never on the real Downloads.
+- **Check that the binary has the test aid before running it:** `grep -a -c SHELF_DATA_DIR` on the copy must say
+  1. A `pnpm tauri dev` left running in a terminal builds `target/debug/shelf` again at each change, without the
+  aid. Such a copy is a plain Shelf: it uses the real settings and looks in the real Downloads.
 - **A drop is simulated** where Tauri hands it to the page. A real drag from Finder is for the hand.
 - **Never send pointer events to a shelf row from a script.** It starts a real drag with no button held (point 6
   above). On a folder card's handle they are safe: that drag is the page's own.
@@ -206,7 +228,7 @@ pnpm type-check
 - **The Windows linter runs from the Mac.** It links nothing. This Mac has no Windows resource compiler, so a
   stand-in takes its place, named in `RC_x86_64_pc_windows_msvc`: it says it is GNU windres when asked with
   `-V`, and writes an empty file at the path after `--output`. It does not cover the test aid.
-- **Tests are few on purpose:** only the ones that protect a real behaviour. 95 today. One of them watches a
+- **Tests are few on purpose:** only the ones that protect a real behaviour. 101 today. One of them watches a
   real scratch folder, and takes two seconds.
 
 By hand, by Jerry: anything that needs a real pointer or the eyes. So far: the prototype (25 Nov 2026), the
@@ -219,7 +241,12 @@ and the panel's X (29 Nov). What came out of each is built.
 - **The two questions macOS asks,** about Downloads and about a folder kept in the cloud, in the packaged app.
 - **"Use Downloads"** in the settings window, by script: no session reads the real Downloads.
 - **The watcher on a folder kept in the cloud.** It works on the real Downloads, with a browser's downloads.
-- **A file hidden for 30 days coming back.** Unit tested with a made-up clock.
+- **A file hidden for 6 months coming back.** Unit tested with a made-up clock.
+- **Notifications:** the summary for several files and the one for a move that cannot be done, by eye. The
+  orange line when macOS says no. What a Focus mode does. By script and by Jerry's hand: Move, Undo, and a click
+  that opens the panel on Sift.
+- **The dot on the menu bar icon, by eye.** By script: it comes and goes with the new files, and the icon stays a
+  template image. On Windows the dot is blue on the app's icon, never seen.
 - **The Shimmer and the spinner in the app.** Nothing was slow enough on scratch folders to show them.
 - **Hundreds of older downloads.** They are all sent to the page and drawn in the sheet.
 - **Memory and size** since the prototype.
@@ -235,6 +262,8 @@ The panel and the shelf:
 - The shelf is forgotten when Shelf quits.
 - The panel opens on the tab used last. The page remembers it.
 - The interface is in English only. The icons are placeholders. There is no ESLint yet.
+- The words of the interface are a first draft. Jerry goes over all the wording once everything is built, so
+  until then a label is only changed when Jerry asks.
 - The app is not signed or notarized. Friends would need that to open it without a warning.
 
 The core:
@@ -263,6 +292,15 @@ Sift:
   the list as it is at that moment.
 - Sift's commands run away from the main thread: a look in a folder can wait on a question from macOS or on a
   slow cloud folder.
+- The dot on the tray icon is drawn into the icon's own pixels (`tray.rs`), so there is no second picture to
+  keep. It follows each look: Sift's own at the start and at each burst, and the page's after each click. So Sift
+  now looks in the watched folder once when Shelf starts.
+- A notification is known by a name: `sift-file:` and the file's name, `sift-moved:` and the move's id in the
+  action log, `sift-files` for a summary. A later one with the same name takes the place of the earlier.
+- What a notification is about is kept until Shelf quits. One clicked after that only opens the panel.
+- Every look, Sift's own or the page's, notes the new files as seen. Only a look after a change in the watched
+  folder can announce them.
+- Sift asks macOS for the permission when it starts with the switch on, and when the switch is turned on.
 - The watcher says only "look again", once per burst, to every window (`sift-changed`). The page then asks for
   the list as it does after a click. A change counts when it is about a file the list could show.
 - The watcher is put in place when Sift starts, after each change of the settings, and before each look. That
@@ -289,6 +327,8 @@ The settings window:
 - Keywords of a found folder that is gone show as a card of their own, where they can be taken off.
 - A folder is written with `~` for the home folder. Downloads is never written as the watched folder.
 - The orange dots never show while Sift is off.
+- A file that can be cleared is large from 1 MB on (`LARGE` in `storage.rs`), about 5,000 moves in the log. The
+  settings file never counts.
 - Clearing the action log removes its file, and an open panel drops its "filed" lines. Clearing the list of
   files put aside brings them all back at once.
 - On macOS the three round buttons are placed by a number (14 and 30 points), worked out from the 44 points the
@@ -311,6 +351,8 @@ The settings window:
 - **On Windows, a watched folder that is removed and made again** is no longer watched, says `notify`, and
   Sift does not know it. A restart, or a change of the watched folder, watches it again. On macOS the watch
   holds.
+- **A file moved from a notification has no "filed" line in the panel.** The panel only lists the moves it made
+  itself. The Undo is on the "Moved" notification, until Shelf quits.
 - **An Undo the line can no longer honour** (the file was moved on by hand) stays until the panel closes.
 - **After Restart, the settings window is closed.** The new process does not know it was asked for.
 - **A module's switch needs a restart.**
@@ -322,10 +364,13 @@ The settings window:
 
 ## Read up for what comes next
 
-From a web search on 26 Nov 2026. None of it has been tried in Shelf, and the library counts are estimates.
+From web searches on 26 and 29 Nov 2026. None of it has been tried in Shelf, and the library counts are estimates.
 
-- **Notifications:** the official Tauri plugin carries buttons on desktop since 2.6.0 (Oct 2026). On macOS it
-  uses an old Apple API, and nothing confirms that it works on macOS 26 or 27. Not agreed yet.
+- **Notifications on Windows:** `tauri-winrt-notification` 0.8.1 alone is 1 package, 63 KB. Its notes say a
+  notification only works for an installed app.
+- **Notifications, the way set aside:** the Tauri plugin (2.8.1). On macOS it goes through `notify-rust` and
+  `mac-notification-sys` to Apple's old API, deprecated since macOS 11. Open reports on macOS 26: no banner in
+  release builds, no banner while the app is in front, a send that gets stuck. 5 or 6 packages on each system.
 - **A rename that can never replace a file** exists on both systems (`renamex_np` with `RENAME_EXCL` on macOS,
   `MoveFileExW` with no flags on Windows). No new library, but a few lines of `unsafe` Rust.
 - **Where a file was downloaded from** can be read on both systems with no new library. Chrome and Firefox both

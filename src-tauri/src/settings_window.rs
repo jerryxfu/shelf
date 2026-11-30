@@ -194,15 +194,19 @@ pub fn app_restart(app: AppHandle) {
     app.request_restart();
 }
 
-/// The pages that have something for the person to look at, by id: for now "sift", when a folder on its list is not
-/// there. The gear in the panel and the page's name in the window's sidebar get an orange dot.
+/// The pages that have something for the person to look at, by id: "sift", when a folder on its list is not there,
+/// and "storage", when a file that can be cleared has grown large. The gear in the panel and the page's name in the
+/// window's sidebar get an orange dot.
 #[tauri::command(async)]
 pub fn settings_need_a_look(app: AppHandle) -> Vec<&'static str> {
+    let mut pages = Vec::new();
     if sift::needs_a_look(&app) {
-        vec![sift::MODULE.id]
-    } else {
-        Vec::new()
+        pages.push(sift::MODULE.id);
     }
+    if storage::needs_a_look(data(&app), &[log::FILE, sift::STORED_FILE]) {
+        pages.push("storage");
+    }
+    pages
 }
 
 /// Asks the person for a folder, with the system's own picker, as a sheet on the window that asks. `None` when they
@@ -262,7 +266,7 @@ pub fn storage_clear(app: AppHandle, file: String) -> Result<Storage, String> {
         let cleared = app.state::<std::sync::Mutex<ActionLog>>().lock().unwrap().clear();
         let _ = app.emit(LOG_CLEARED, ());
         cleared
-    } else if file == sift::stored(data(&app)).file {
+    } else if file == sift::STORED_FILE {
         sift::clear_stored(&app)
     } else {
         return Err(format!("{file} is not a file Shelf clears."));

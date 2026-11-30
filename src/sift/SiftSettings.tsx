@@ -4,12 +4,12 @@ import {Folder, Plus, TriangleAlert} from "lucide-react";
 
 import "./SiftSettings.scss";
 import {
-    addFolders, type FolderCard as Card, readSetup, saveFolders, setHideDays, setWatched, type SiftSetup,
+    addFolders, type FolderCard as Card, readSetup, saveFolders, setHideDays, setNotify, setWatched, type SiftSetup,
 } from "./api.ts";
 import FolderCard from "./FolderCard.tsx";
 import {isMac} from "../platform.ts";
 import {pickFolder} from "../settings/api.ts";
-import {Choice, Problem, Section, Title} from "../settings/controls.tsx";
+import {Choice, Problem, Section, Switch, Title} from "../settings/controls.tsx";
 
 type Props = {
     /** Changes each time the window comes to the front: the settings and the folders are read again. */
@@ -20,9 +20,9 @@ type Props = {
 
 /** How long a hidden file can stay hidden, in days. 0 is for good. */
 const HIDE = [
-    {value: 14, label: "14 days"},
     {value: 30, label: "1 month"},
     {value: 90, label: "3 months"},
+    {value: 180, label: "6 months"},
     {value: 0, label: "Never"},
 ];
 
@@ -309,10 +309,40 @@ export default function SiftSettings({looks, onChanged}: Props) {
                 </div>
             </div>
 
+            {/* Only where Shelf posts notifications: on macOS, so far. */}
+            {isMac && (
+                <>
+                    <Section title="Notifications"/>
+                    <div className="set_card">
+                        <div className="set_line">
+                            <span className="set_text">
+                                <span>Tell me when Sift has a guess</span>
+                                <small>A notification with a Move button, while the panel is closed.</small>
+                            </span>
+                            <Switch on={setup.notify} label="Tell me when Sift has a guess"
+                                    onChange={(on) => settle(setNotify(on))}/>
+                        </div>
+                        {setup.notify && setup.mayNotify === "denied" && (
+                            <div className="set_line set_line--note set_line--warn">
+                                <span className="set_text">
+                                    macOS does not let Shelf send notifications. Allow it in System Settings, under
+                                    Notifications.
+                                </span>
+                            </div>
+                        )}
+                        {setup.notify && setup.mayNotify === "unavailable" && (
+                            <div className="set_line set_line--note">
+                                <span className="set_text">This build cannot send them. Only the built app can.</span>
+                            </div>
+                        )}
+                    </div>
+                </>
+            )}
+
             <Section title="Hidden files"/>
             <div className="set_card">
                 <div className="set_line">
-                    <span className="set_text"><span>They come back after</span></span>
+                    <span className="set_text"><span>Show again after</span></span>
                     <Choice options={HIDE} value={setup.hideDays}
                             onChange={(days) => settle(setHideDays(days))}/>
                 </div>

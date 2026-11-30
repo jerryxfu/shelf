@@ -16,7 +16,7 @@ use super::{
     listing::{self, Listing, Sift},
     setup::{self, Card, Page, Where},
 };
-use crate::{log::ActionLog, preview, reveal, settings_window};
+use crate::{log::ActionLog, notify, preview, reveal, settings_window};
 
 /// The side of a file's picture in the view, in points.
 const PICTURE: f64 = 34.0;
@@ -24,10 +24,14 @@ const PICTURE: f64 = 34.0;
 /// The files in the watched folder: new, older and hidden. Looks at the folders now.
 ///
 /// Also makes sure the watched folder is being watched: one that was not there before is tried again at each look.
+/// And the dot on the tray icon follows what was found: the page looks again after each click.
 #[tauri::command(async)]
 pub fn sift_list(app: AppHandle) -> Result<Listing, String> {
     super::watch(&app);
-    with_sift(&app, |sift| Ok(sift.list(SystemTime::now())))
+    let listing = with_sift(&app, |sift| Ok(sift.list(SystemTime::now())))?;
+    // The page shows them: no notification.
+    super::looked(&app, &listing, false);
+    Ok(listing)
 }
 
 /// Files a waiting file into a folder: one of those `sift_list` offered, given back as it was. Answers with the id
@@ -122,7 +126,7 @@ pub fn sift_settings(app: AppHandle) -> Page {
     if super::reload(&app) {
         let _ = app.emit(settings_window::CHANGED, ());
     }
-    super::with_where(&app, setup::read)
+    page(&app)
 }
 
 /// Saves the list of folders as the page has it: its order, what each card is, its name and its keywords.
@@ -149,13 +153,31 @@ pub fn sift_set_hide_days(app: AppHandle, days: u32) -> Result<Page, String> {
     change(&app, |at| setup::set_hide_days(at, days))
 }
 
+/// Sets whether a notification says so when a new file has a guess. Switched on, macOS asks the person once whether
+/// Shelf may post.
+#[tauri::command(async)]
+pub fn sift_set_notify(app: AppHandle, on: bool) -> Result<Page, String> {
+    let done = change(&app, |at| setup::set_notify(at, on));
+    if on && done.is_ok() {
+        notify::ask();
+    }
+    done
+}
+
+/// The page as it is now, with whether Shelf may post notifications.
+fn page(app: &AppHandle) -> Page {
+    let mut page = super::with_where(app, setup::read);
+    page.may_notify = Some(notify::state());
+    page
+}
+
 /// Changes Sift's settings, then has Sift take them at once, and answers with the page as it is now.
 fn change(app: &AppHandle, change: impl FnOnce(&Where) -> Result<(), String>) -> Result<Page, String> {
     let done = super::with_where(app, change);
     // Also when it was refused: of several folders to add, some may have been added.
     super::reload(app);
     let _ = app.emit(settings_window::CHANGED, ());
-    done.map(|()| super::with_where(app, setup::read))
+    done.map(|()| page(app))
 }
 
 /// Does something with Sift and gives the result, or an error when the module does not run.

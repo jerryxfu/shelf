@@ -6,6 +6,7 @@
 //! - `waiting.rs` lists the files that wait to be filed.
 //! - `watch.rs` watches the watched folder, and says when something in it changed.
 //! - `aside.rs` remembers the files the person put aside: skipped, or hidden for a while.
+//! - `announce.rs` decides what a notification says about new files, and remembers the ones posted.
 //! - `filing.rs` files one, through the action log, so that it can be undone.
 //! - `listing.rs` puts those together: what the view shows, and what its buttons do.
 //! - `setup.rs` is Sift's page of the settings window: what it shows, and what its controls change.
@@ -16,26 +17,33 @@
 //! Without a model Sift never guesses. It offers the folders, and the person picks one.
 //!
 //! Sift looks at the folders when the interface asks. While it runs it also watches the watched folder, and tells
-//! the interface when to ask again.
+//! the interface when to ask again. With the panel closed, a dot on the tray icon says that a new file waits, and
+//! a notification offers to file one whose name names a folder.
 
 use std::{io, path::Path, sync::Mutex, thread, time::SystemTime};
 
 use tauri::{AppHandle, Emitter, Manager};
 
 use self::{
+    announce::{About, News, Told},
     aside::Aside,
     config::{Config, Places},
-    listing::Sift,
+    listing::{Listing, Sift},
     setup::Where,
     watch::Watch,
 };
 use super::{Module, System};
 use crate::{
     DataDir,
+    log::ActionLog,
+    notify::{self, Button, Click, Notice},
+    panel,
     settings::{self, Settings},
-    storage::Stored,
+    storage::{self, Stored},
+    tray,
 };
 
+mod announce;
 mod aside;
 pub mod commands;
 mod config;
@@ -64,8 +72,15 @@ type SiftState = Mutex<Sift>;
 /// The watch on the watched folder. `None` while that folder is not there.
 type WatchState = Mutex<Option<Watch>>;
 
-/// Starts the module: reads its settings and the list of files put aside, and starts watching the watched folder.
-/// Nothing reads a folder before the interface asks.
+/// The new files Sift has seen, and the notifications it posted.
+type ToldState = Mutex<Told>;
+
+/// The buttons of Sift's notifications.
+const MOVE: &str = "sift-move";
+const UNDO: &str = "sift-undo";
+
+/// Starts the module: reads its settings and the list of files put aside, starts watching the watched folder, and
+/// looks in it once, for the dot on the tray icon.
 ///
 /// `settings_problem` says why the settings file could not be read, when it could not. Sift then runs with nothing
 /// set, and its view says what is wrong.
@@ -78,19 +93,161 @@ pub fn start(app: &AppHandle, settings: &Settings, data: &Path, settings_problem
         None => config::load(settings, data, now),
     };
     let (places, problem) = places(app, loaded, now);
+    let notifies = places.notify;
     app.manage(SiftState::new(Sift::new(places, problem, Aside::load(data))));
     app.manage(WatchState::default());
+    app.manage(ToldState::default());
+    let hears = app.clone();
+    notify::listen(move |id, click| clicked(&hears, id, &click));
+    if notifies {
+        notify::ask();
+    }
     // On a thread of its own: this is the main thread, which draws the tray, and a folder kept in the cloud can be
     // slow to answer.
     let app = app.clone();
-    thread::spawn(move || watch(&app));
+    thread::spawn(move || {
+        watch(&app);
+        look(&app, false);
+    });
+}
+
+/// Looks at the folders, for the dot on the tray icon and, with `announce`, for a notification about what just
+/// arrived. It is called when Sift starts, at each change in the watched folder, and after each change of the
+/// settings. Only a change in the watched folder is news. Call it away from the main thread. Does nothing when the
+/// module does not run.
+fn look(app: &AppHandle, announce: bool) {
+    let Some(sift) = app.try_state::<SiftState>() else {
+        return;
+    };
+    let listing = sift.lock().unwrap().list(SystemTime::now());
+    looked(app, &listing, announce);
+}
+
+/// What follows every look, Sift's own or one the interface asked for: the dot on the tray icon, the notifications
+/// that no longer mean anything taken away, and, with `announce`, a notification about the files that just
+/// arrived, if one of them has a guess.
+///
+/// Nothing is announced while the panel is open: it shows the files itself.
+fn looked(app: &AppHandle, listing: &Listing, announce: bool) {
+    tray::mark(app, listing.has_new());
+    let Listing::Ready { fresh, .. } = listing else {
+        return;
+    };
+    let (Some(sift), Some(told)) = (app.try_state::<SiftState>(), app.try_state::<ToldState>()) else {
+        return;
+    };
+    let mut told = told.lock().unwrap();
+    // Seen from now on, whether or not they are announced.
+    let arrived = told.unseen(fresh);
+    notify::remove(&told.outdated(fresh));
+
+    let (notifies, watched) = {
+        let sift = sift.lock().unwrap();
+        (sift.notifies(), setup::last(sift.watched()))
+    };
+    if !announce || !notifies || panel::is_open(app) {
+        return;
+    }
+    let Some(news) = announce::news(&arrived) else {
+        return;
+    };
+    let (title, body) = announce::words(&news, &watched);
+    match news {
+        News::One(guess) => {
+            let notice = Notice {
+                id: format!("sift-file:{}", guess.file),
+                title,
+                body,
+                button: Some(Button {
+                    action: MOVE,
+                    title: format!("Move to {}", guess.folder),
+                }),
+            };
+            notify::post(&notice);
+            told.posted(notice.id, About::File(guess));
+        }
+        // No button: a click opens the panel on Sift.
+        News::Several(_) => notify::post(&Notice {
+            id: "sift-files".to_owned(),
+            title,
+            body,
+            button: None,
+        }),
+    }
+}
+
+/// A click on one of Sift's notifications. Its button files the file, or puts it back. A click on the notification
+/// itself, or on one Sift no longer remembers, opens the panel on Sift.
+fn clicked(app: &AppHandle, id: &str, click: &Click) {
+    let (Some(sift), Some(told)) = (app.try_state::<SiftState>(), app.try_state::<ToldState>()) else {
+        return;
+    };
+    let about = match click {
+        Click::Button(_) => told.lock().unwrap().take(id),
+        Click::Notice => None,
+    };
+    let log = app.state::<Mutex<ActionLog>>();
+    let done = match (click, about) {
+        (Click::Button(button), Some(About::File(guess))) if button == MOVE => {
+            let filed = (sift.lock().unwrap()).file(&mut log.lock().unwrap(), &guess.file, &guess.path);
+            filed
+                .map(|action| {
+                    let notice = Notice {
+                        id: format!("sift-moved:{action}"),
+                        title: format!("Moved to {}", guess.folder),
+                        body: guess.file.clone(),
+                        button: Some(Button {
+                            action: UNDO,
+                            title: "Undo".to_owned(),
+                        }),
+                    };
+                    notify::remove(&[id.to_owned()]);
+                    notify::post(&notice);
+                    (told.lock().unwrap()).posted(
+                        notice.id,
+                        About::Moved {
+                            action,
+                            file: guess.file.clone(),
+                        },
+                    );
+                })
+                .map_err(|why| (guess.file, why))
+        }
+        (Click::Button(button), Some(About::Moved { action, file })) if button == UNDO => {
+            let undone = sift.lock().unwrap().undo(&mut log.lock().unwrap(), action);
+            undone
+                .map(|()| notify::remove(&[id.to_owned()]))
+                .map_err(|why| (file, why))
+        }
+        _ => {
+            // On the main thread, as everything about the panel.
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || panel::show_on(&handle, MODULE.id));
+            return;
+        }
+    };
+    match done {
+        // An open panel looks again, and the dot follows. Undo brings the file back with the moment it had, so it
+        // is not news.
+        Ok(()) => {
+            let _ = app.emit(CHANGED, ());
+            look(app, false);
+        }
+        // The same plain line the panel would show on the file's card. A click on it opens the panel.
+        Err((file, why)) => notify::post(&Notice {
+            id: id.to_owned(),
+            title: file,
+            body: why,
+            button: None,
+        }),
+    }
 }
 
 /// Puts the watch on the folder Sift watches now. It is called when Sift starts, after each change of the settings,
 /// and before each look, so a watched folder that was not there is tried again then. Does nothing when the watch is
 /// in place already, or when the module does not run.
 ///
-/// With the panel closed no window hears of a change, and nothing more happens.
+/// With the panel closed no window hears of a change: only the dot on the tray icon follows.
 fn watch(app: &AppHandle) {
     let (Some(sift), Some(state)) = (app.try_state::<SiftState>(), app.try_state::<WatchState>()) else {
         return;
@@ -111,6 +268,7 @@ fn watch(app: &AppHandle) {
     let hears = app.clone();
     let started = Watch::start(&folder, move || {
         let _ = hears.emit(CHANGED, ());
+        look(&hears, true);
     });
     match started {
         Ok(started) => *watch = Some(started),
@@ -141,6 +299,7 @@ pub fn reload(app: &AppHandle) -> bool {
     let (places, problem) = places(app, loaded, now);
     let changed = state.lock().unwrap().set(places, problem);
     watch(app);
+    look(app, false);
     changed
 }
 
@@ -175,15 +334,20 @@ pub fn needs_a_look(app: &AppHandle) -> bool {
     is_running(app) && with_where(app, |at| setup::read(at).needs_a_look())
 }
 
+/// The name of Sift's own file in the app's data folder: the list of files put aside.
+pub const STORED_FILE: &str = aside::FILE;
+
 /// Sift's own file in the app's data folder, for the settings window's Storage page.
 pub fn stored(data: &Path) -> Stored {
     let (skipped, hidden) = Aside::load(data).counts();
     let all = skipped + hidden;
+    let size = Stored::size_of(data, aside::FILE);
     Stored {
         file: aside::FILE,
         title: "Files put aside",
         about: "The downloads you skipped or hid.",
-        size: Stored::size_of(data, aside::FILE),
+        size,
+        large: storage::is_large(size),
         detail: format!("{skipped} skipped, {hidden} hidden"),
         warning: Some(if all == 1 {
             "The file it lists shows again in Sift.".to_owned()
@@ -195,11 +359,14 @@ pub fn stored(data: &Path) -> Stored {
 
 /// Clears that file: every file put aside shows again.
 pub fn clear_stored(app: &AppHandle) -> io::Result<()> {
-    match app.try_state::<SiftState>() {
+    let cleared = match app.try_state::<SiftState>() {
         Some(state) => state.lock().unwrap().clear_aside(),
         // The module does not run: only the file is there to clear.
         None => Aside::load(&app.state::<DataDir>().0).clear(),
-    }
+    };
+    // A skipped file is new again. It is not news.
+    look(app, false);
+    cleared
 }
 
 /// Whether the module was started.

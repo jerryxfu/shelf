@@ -5,11 +5,11 @@ where they belong, and gives you a place to hold files before you do something w
 model is one of its modules, so nothing you sort ever leaves the machine.
 
 > **Status (29 Nov 2026).** On macOS: a tray icon, a floating panel with two tabs (Shelf and
-> Sift), and a settings window. Sift lists the downloads and files one with a click, with Undo,
-> and notices a file the moment it arrives. It is small and light: a 3.3 MB app, 15 MB of memory
-> when idle. On Windows it builds but has never been run. Next for Sift: the notification, then
-> the AI module. How it is built, tested and measured is in
-> [docs/prototype-notes.md](docs/prototype-notes.md).
+> Sift), and a settings window. Sift lists the downloads and files one with a click, with Undo.
+> It notices a file the moment it arrives: the menu bar icon gets a dot, and a notification
+> offers to file it when its name names a folder. It is small and light: a 3.7 MB app, 15 MB of
+> memory when idle. On Windows it builds but has never been run. Next for Sift: the AI module.
+> How it is built, tested and measured is in [docs/prototype-notes.md](docs/prototype-notes.md).
 
 ## Why
 
@@ -84,7 +84,7 @@ The Sift tab, as built. Its six mock-ups are in [docs/sift](docs/sift/README.md)
   - **Skip** means "later". The file becomes a line with Hide and Undo until the panel closes.
     From then on it is with the older downloads.
   - **Hide** means "not for a while". The file goes under a "Hidden" divider at the end of the
-    older downloads. It comes back by itself after 30 days, or what the settings say.
+    older downloads. It comes back by itself after 6 months, or what the settings say.
 - **Older downloads are a summary at the bottom:** a donut, and how many name each folder. The
   strip is a button that pulls them all up over the panel. Hide all is there, with its Undo.
 - **When a move cannot be done** the card says why in one line, and nothing is renamed or
@@ -99,12 +99,35 @@ The watcher, as built:
   to Sift is right whichever tab shows. A closed panel reads the folder when it opens.
 - **A burst of changes is one update:** once nothing has changed for 0.3 s, and 2 s after the
   first change at the latest.
+- **The menu bar icon has a dot while a new file waits,** panel open or closed. It goes when the
+  last new file is filed or put aside. On macOS the dot is in the menu bar's own colour.
 - **Half-finished downloads and hidden files are passed over,** however often they change.
 - **Only the watched folder itself is watched,** not the folders inside it, nor the folders to
   file into.
 - **A change of the watched folder in the settings moves the watcher at once.**
 - **A watched folder that is not there is not watched.** The tab says so. Sift tries again each
   time the panel opens or looks, and each time a setting changes.
+
+The notification, as built. On macOS only for now:
+
+- **Only when Sift has a guess:** the file's name names exactly one folder, whole, by a short
+  form or by a keyword. A file that names no folder, or two, gets the dot alone.
+- **It says** the file's name and "New in Downloads. Looks like Physique." It makes no sound.
+- **Its button, "Move to Physique", files the file.** The button shows when the pointer is over
+  the notification. Then a second one says "Moved to Physique", with an Undo button.
+- **A click on the notification itself opens the panel on the Sift tab.** macOS brings Shelf to
+  the front for such a click. A click on a button does not.
+- **A burst of files is one notification,** and only if one of them has a guess. With several,
+  it is a summary with no button: "3 new files in Downloads. 2 look like Physique, 1 looks like
+  Chimie."
+- **A file is announced once.** Never when Shelf starts, never while the panel is open, never
+  for an older download or a file put aside, and not again when Undo puts it back.
+- **A notification about a file that is no longer new is taken away:** filed in the panel, put
+  aside, or gone.
+- **When a move cannot be done,** a notification says why, in the line the panel would show.
+- **macOS asks once** whether Shelf may send notifications. Until the answer is yes, there are
+  none.
+- **Only the built app can post.** Under `pnpm tauri dev` there are none: macOS wants a real app.
 
 When a file "arrived":
 
@@ -176,12 +199,15 @@ Its two mock-ups are in [docs/settings](docs/settings/README.md).
   - **A folder is added with the system's folder picker, or by dropping it on the list.** One
     the list has already is refused, in one orange line under the list. So is a file.
   - **The watched folder:** Downloads unless another is chosen or dropped on it.
-  - **How long a hidden file stays hidden:** 14 days, 1 month, 3 months or never.
+  - **Notifications:** one switch, "Tell me when Sift has a guess". On by default. If macOS
+    does not let Shelf send them, the page says so in orange.
+  - **How long a hidden file stays hidden:** 1 month, 3 months, 6 months or never.
 - **Storage:** each of Shelf's own files with its size. The action log and the list of files put
   aside have a Clear button, which first says in red what clearing does.
 - **Something to look at is said in orange,** and only here, never in the panel:
   - A folder that is not there, on its card. The same for the watched folder.
-  - "Sift" in the sidebar and the gear in the panel get an orange dot.
+  - The action log or the list of files put aside, once it passes 1 MB, on its line in Storage.
+  - The page's name in the sidebar and the gear in the panel get an orange dot.
   - Settings that cannot be read take the place of the page's controls, with a button that
     shows the file. Nothing is written until the file is fixed.
 - **Every page reads its part again when the window comes to the front,** so a folder removed
@@ -196,7 +222,8 @@ The settings file, for the day it has to be read or fixed by hand:
     { "inside": true, "path": "~/School/Autumn" },
     { "keywords": ["invoice", "receipt"], "name": "Taxes", "path": "~/Documents/Taxes 2026" }
   ],
-  "hide_days": 30,
+  "hide_days": 180,
+  "notify": true,
   "since": "2026-11-27T05:12:53Z",
   "watched_folder": ""
 },
@@ -209,6 +236,7 @@ The settings file, for the day it has to be read or fixed by hand:
 - `since`: the moment Sift was first switched on. Sift writes it itself. A file that arrived
   after it is new. One that was there before is an older download.
 - `hide_days`: 0 means for good.
+- `notify`: whether a notification says so when a new file has a guess.
 - A key Sift does not know is said as an error, so that a slip in a name is not ignored.
 
 ### Shelf and Expedite
@@ -275,10 +303,10 @@ It passed on macOS on 25 Nov 2026, by script and by hand, so the Swift fallback 
   (`.github/workflows/windows.yml`, started by hand). What to try there:
   [docs/windows-checklist.md](docs/windows-checklist.md).
 
-What comes next, in the order agreed on 28 Nov 2026:
+What comes next:
 
-1. The notification. One more library, not agreed yet.
-2. The AI module, plugged into Sift.
+1. The AI module, plugged into Sift.
+2. The notification on Windows, once Shelf has run there.
 
 Testing on Windows can be done at any point.
 

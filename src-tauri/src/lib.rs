@@ -9,6 +9,7 @@ mod commands;
 mod dev;
 mod log;
 mod modules;
+mod notify;
 mod panel;
 mod preview;
 mod reveal;
@@ -43,9 +44,11 @@ pub fn run() {
 
     builder
         .manage(panel::Open::default())
+        .manage(panel::Asked::default())
         // Fixed when the app is compiled: a module that is off keeps its commands, and they answer with an error.
         .invoke_handler(tauri::generate_handler![
             commands::panel_hide,
+            commands::panel_asked_tab,
             commands::modules_running,
             commands::panel_theme,
             settings_window::settings_open,
@@ -77,6 +80,7 @@ pub fn run() {
             sift::commands::sift_add_folders,
             sift::commands::sift_set_watched,
             sift::commands::sift_set_hide_days,
+            sift::commands::sift_set_notify,
         ])
         .setup(|app| {
             // No Dock icon and no menu bar of its own: Shelf lives in the menu bar's icons. `Info.plist` says the
@@ -90,6 +94,8 @@ pub fn run() {
             app.manage(Mutex::new(ActionLog::new(&data)));
             // Before the modules: Sift asks for the folder as it starts.
             app.manage(DataDir(data.clone()));
+            // Before the modules too: Sift may ask for the dot on the tray icon before the icon exists.
+            app.manage(tray::Marked::default());
             start_modules(app.handle(), &settings, &data, problem.as_deref());
 
             // After the modules: the menu only has entries for the ones that run.

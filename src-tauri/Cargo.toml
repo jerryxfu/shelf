@@ -47,8 +47,24 @@ objc2-quick-look-thumbnailing = { version = "0.3.2", default-features = false, f
     "objc2-core-foundation",
     "objc2-core-graphics",
 ] }
+# System notifications, with Apple's current way to post them (UNUserNotificationCenter). 12 KB: it only describes
+# macOS's functions to Rust. For now only a trial uses it, in the test aid.
+objc2-user-notifications = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "UNUserNotificationCenter",
+    "UNNotification",
+    "UNNotificationAction",
+    "UNNotificationCategory",
+    "UNNotificationContent",
+    "UNNotificationRequest",
+    "UNNotificationResponse",
+    "UNNotificationSettings",
+    "UNNotificationTrigger",
+    "bitflags",
+    "block2",
+] }
 objc2 = "0.6"
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSData", "NSDictionary", "NSError", "NSString", "NSURL"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSBundle", "NSData", "NSDictionary", "NSError", "NSSet", "NSString", "NSURL"] }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSBitmapImageRep", "NSImageRep", "objc2-core-graphics"] }
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFCGTypes"] }
 block2 = "0.6"

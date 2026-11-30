@@ -7,7 +7,8 @@
 //!     { "inside": true, "path": "~/School/Autumn" },
 //!     { "keywords": ["invoice", "receipt"], "name": "Taxes", "path": "~/Documents/Taxes 2026" }
 //!   ],
-//!   "hide_days": 30,
+//!   "hide_days": 180,
+//!   "notify": true,
 //!   "since": "2026-11-26T23:50:12Z",
 //!   "watched_folder": ""
 //! }
@@ -43,6 +44,8 @@ pub struct Config {
     pub since: String,
     /// How many days a hidden file stays hidden. 0 means for good.
     pub hide_days: u32,
+    /// Whether a notification says so when a new file has a guess.
+    pub notify: bool,
 }
 
 /// One line of the list of folders: a folder to file into, or a folder whose folders are all filed into.
@@ -77,7 +80,8 @@ impl Default for Config {
             folders: Vec::new(),
             watched_folder: String::new(),
             since: String::new(),
-            hide_days: 30,
+            hide_days: 180,
+            notify: true,
         }
     }
 }
@@ -91,6 +95,8 @@ pub struct Places {
     pub since: SystemTime,
     /// How long a hidden file stays hidden. `None` means for good.
     pub hide_for: Option<Duration>,
+    /// Whether a notification says so when a new file has a guess.
+    pub notify: bool,
 }
 
 /// One line of the list of folders, with its path written out.
@@ -179,6 +185,7 @@ impl Config {
             folders: self.folders.iter().filter_map(|entry| entry.source(home)).collect(),
             since,
             hide_for: (self.hide_days > 0).then(|| Duration::from_secs(u64::from(self.hide_days) * 24 * 60 * 60)),
+            notify: self.notify,
         }
     }
 }
@@ -247,7 +254,8 @@ mod tests {
         let text = std::fs::read_to_string(scratch.dir().join(settings::FILE)).unwrap();
         assert!(text.contains("\"folders\": []"), "{text}");
         assert!(text.contains("\"watched_folder\": \"\""), "{text}");
-        assert!(text.contains("\"hide_days\": 30"), "{text}");
+        assert!(text.contains("\"hide_days\": 180"), "{text}");
+        assert!(text.contains("\"notify\": true"), "{text}");
     }
 
     #[test]
@@ -309,7 +317,7 @@ mod tests {
         assert_eq!(unset.watched, downloads);
         assert!(unset.folders.is_empty());
         assert_eq!(unset.since, a_moment());
-        assert_eq!(unset.hide_for, Some(Duration::from_secs(30 * 24 * 60 * 60)));
+        assert_eq!(unset.hide_for, Some(Duration::from_secs(180 * 24 * 60 * 60)));
 
         let set = Config {
             folders: vec![

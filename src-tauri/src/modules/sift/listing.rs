@@ -56,6 +56,13 @@ pub enum Listing {
     Stuck(Stuck),
 }
 
+impl Listing {
+    /// Whether a new file waits: the tray icon then has its dot.
+    pub fn has_new(&self) -> bool {
+        matches!(self, Self::Ready { fresh, .. } if !fresh.is_empty())
+    }
+}
+
 /// One file that waits, with the folders offered for it.
 #[derive(Debug, PartialEq, Serialize)]
 pub struct Row {
@@ -132,6 +139,11 @@ impl Sift {
     /// The folder new files arrive in.
     pub fn watched(&self) -> &Path {
         &self.places.watched
+    }
+
+    /// Whether a notification says so when a new file has a guess.
+    pub fn notifies(&self) -> bool {
+        self.places.notify
     }
 
     /// Forgets every file put aside: they all show again. The settings window's Clear button.
@@ -460,6 +472,7 @@ mod tests {
                 }],
                 since,
                 hide_for: Some(MONTH),
+                notify: true,
             };
             Sift::new(places, None, Aside::load(&self.scratch.dir().join("data")))
         }
@@ -847,6 +860,7 @@ mod tests {
             folders: Vec::new(),
             since: LONG_AGO,
             hide_for: None,
+            notify: true,
         };
         let mut sift = Sift::new(places, None, Aside::load(desk.scratch.dir()));
 

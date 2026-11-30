@@ -5,9 +5,12 @@
 //! `platform::destroy`.
 //! Everything here must be called on the main thread.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{
+    Mutex,
+    atomic::{AtomicBool, Ordering},
+};
 
-use tauri::{AppHandle, LogicalPosition, Manager};
+use tauri::{AppHandle, Emitter, LogicalPosition, Manager};
 
 use crate::{
     modules::{shelf, sift},
@@ -25,6 +28,30 @@ const GAP: f64 = 6.0;
 /// list until the event loop gets to it, so right after hiding it would still count as open.
 #[derive(Default)]
 pub struct Open(AtomicBool);
+
+/// The tab a module asked the panel to show, by the module's id, until the page takes it.
+#[derive(Default)]
+pub struct Asked(Mutex<Option<&'static str>>);
+
+/// Sent to the panel when it is open already and is asked to show a tab.
+const TAB: &str = "panel-tab";
+
+/// Opens the panel on a module's tab, or has the open panel show that tab. Sift asks for it when one of its
+/// notifications is clicked.
+pub fn show_on(app: &AppHandle, tab: &'static str) {
+    *app.state::<Asked>().0.lock().unwrap() = Some(tab);
+    if is_open(app) {
+        // The page then asks which tab, as it does when it starts.
+        let _ = app.emit_to(LABEL, TAB, ());
+    } else {
+        show(app);
+    }
+}
+
+/// The tab that was asked for, once: after this, the panel opens on the tab used last again.
+pub fn take_asked(app: &AppHandle) -> Option<&'static str> {
+    app.state::<Asked>().0.lock().unwrap().take()
+}
 
 pub fn is_open(app: &AppHandle) -> bool {
     app.state::<Open>().0.load(Ordering::Relaxed)

@@ -1,0 +1,256 @@
+//! What Sift says in a notification when new files arrive, and what it remembers of the notifications it posted.
+//!
+//! Sift only speaks up when it has a guess: the file's name names exactly one folder. Then one click on the
+//! notification's button files it. A file that names no folder, or two, gets no notification: the dot on the tray
+//! icon is enough, and Sift does not pick for the person.
+//!
+//! Plain Rust: nothing here posts anything.
+
+use std::{
+    collections::{HashMap, HashSet},
+    path::PathBuf,
+};
+
+use super::listing::Row;
+
+/// Where Sift thinks a file goes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Guess {
+    /// The file's name.
+    pub file: String,
+    /// The folder's name, as on its button.
+    pub folder: String,
+    pub path: PathBuf,
+}
+
+/// The guess for a file, when its name names exactly one folder: whole, by a short form or by a keyword.
+pub fn guess(row: &Row) -> Option<Guess> {
+    let mut named = row.choices.iter().filter(|choice| choice.named);
+    match (named.next(), named.next()) {
+        (Some(only), None) => Some(Guess {
+            file: row.name.clone(),
+            folder: only.name.clone(),
+            path: only.path.clone(),
+        }),
+        _ => None,
+    }
+}
+
+/// What to say about the files that just arrived.
+#[derive(Debug, PartialEq)]
+pub enum News {
+    /// One file has a guess: its own notification, with the button that files it.
+    One(Guess),
+    /// Several have one: a summary. How many files look like each folder, most first.
+    Several(Vec<(String, usize)>),
+}
+
+/// What to say about these files, which all just arrived. `None` when none of them has a guess.
+pub fn news(arrived: &[&Row]) -> Option<News> {
+    let mut guesses: Vec<Guess> = arrived.iter().filter_map(|row| guess(row)).collect();
+    if guesses.len() <= 1 {
+        return guesses.pop().map(News::One);
+    }
+    let mut folders: Vec<(String, usize)> = Vec::new();
+    for guess in guesses {
+        match folders.iter_mut().find(|(folder, _)| *folder == guess.folder) {
+            Some((_, files)) => *files += 1,
+            None => folders.push((guess.folder, 1)),
+        }
+    }
+    // This sort keeps the order of the folders that have as many files.
+    folders.sort_by_key(|(_, files)| std::cmp::Reverse(*files));
+    Some(News::Several(folders))
+}
+
+/// The title and the text of the notification. `watched` is the watched folder's name, such as "Downloads".
+pub fn words(news: &News, watched: &str) -> (String, String) {
+    match news {
+        News::One(guess) => (
+            guess.file.clone(),
+            format!("New in {watched}. Looks like {}.", guess.folder),
+        ),
+        News::Several(folders) => {
+            let files: usize = folders.iter().map(|(_, files)| files).sum();
+            // "2 look like Physique, 1 looks like Chimie." Three folders at most, then "and more".
+            let mut parts: Vec<String> = (folders.iter().take(3))
+                .map(|(folder, files)| format!("{files} {} like {folder}", if *files == 1 { "looks" } else { "look" }))
+                .collect();
+            if folders.len() > 3 {
+                parts.push("and more".to_owned());
+            }
+            (
+                format!("{files} new files in {watched}"),
+                format!("{}.", parts.join(", ")),
+            )
+        }
+    }
+}
+
+/// What a posted notification is about, for when it is clicked.
+#[derive(Debug, Clone, PartialEq)]
+pub enum About {
+    /// A file with its guess. The button files it.
+    File(Guess),
+    /// A file Sift filed from a notification. The button puts it back.
+    Moved {
+        /// The id of the move in the action log.
+        action: u64,
+        file: String,
+    },
+}
+
+/// What Sift remembers while it runs: the new files it has seen, and the notifications it posted.
+#[derive(Default)]
+pub struct Told {
+    /// False until the first look: the files found then were there before Shelf started, and are not news.
+    looked: bool,
+    /// Every new file seen so far, by its name and the moment it arrived. A file is only news once: one that Undo
+    /// puts back keeps its moment, so it is not announced again.
+    seen: HashSet<(String, u64)>,
+    /// The notifications that still mean something, by their name.
+    posted: HashMap<String, About>,
+}
+
+impl Told {
+    /// Of the new files as they are now, the ones not seen before. They are seen from now on.
+    pub fn unseen<'a>(&mut self, fresh: &'a [Row]) -> Vec<&'a Row> {
+        let first_look = !self.looked;
+        self.looked = true;
+        let unseen: Vec<&Row> = (fresh.iter())
+            .filter(|row| self.seen.insert((row.name.clone(), row.arrived)))
+            .collect();
+        if first_look { Vec::new() } else { unseen }
+    }
+
+    /// Remembers what a notification is about.
+    pub fn posted(&mut self, id: String, about: About) {
+        self.posted.insert(id, about);
+    }
+
+    /// What a notification is about, which it then no longer is: it was clicked. `None` for one Sift does not
+    /// remember, as after Shelf was started again.
+    pub fn take(&mut self, id: &str) -> Option<About> {
+        self.posted.remove(id)
+    }
+
+    /// Forgets the notifications about files that are no longer new: filed in the panel, put aside, or gone. Gives
+    /// their names, to take them off the screen.
+    pub fn outdated(&mut self, fresh: &[Row]) -> Vec<String> {
+        let gone: Vec<String> = (self.posted.iter())
+            .filter(|(_, about)| match about {
+                About::File(guess) => !fresh.iter().any(|row| row.name == guess.file),
+                About::Moved { .. } => false,
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in &gone {
+            self.posted.remove(id);
+        }
+        gone
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::modules::sift::order::Choice;
+
+    /// A new file, with the folders its name names first.
+    fn row(name: &str, named: &[&str]) -> Row {
+        let choice = |folder: &str, named: bool| Choice {
+            name: folder.to_owned(),
+            path: PathBuf::from("/school").join(folder),
+            place: 0,
+            named,
+        };
+        let mut choices: Vec<Choice> = named.iter().map(|folder| choice(folder, true)).collect();
+        choices.push(choice("English", false));
+        Row {
+            path: PathBuf::from("/downloads").join(name),
+            name: name.to_owned(),
+            size: 7,
+            arrived: 1000,
+            choices,
+        }
+    }
+
+    #[test]
+    fn a_file_has_a_guess_only_when_its_name_names_one_folder() {
+        let one = guess(&row("Physique - labo 3.pdf", &["Physique"])).unwrap();
+        assert_eq!(one.folder, "Physique");
+        assert_eq!(one.path, PathBuf::from("/school/Physique"));
+
+        assert_eq!(guess(&row("scan_0042.pdf", &[])), None);
+        // Two folders named: Sift does not pick.
+        assert_eq!(guess(&row("Physique Chimie exam.pdf", &["Physique", "Chimie"])), None);
+    }
+
+    #[test]
+    fn the_news_is_one_file_with_its_button_or_a_summary_or_nothing() {
+        let lab = row("Physique - labo 3.pdf", &["Physique"]);
+        let scan = row("scan_0042.pdf", &[]);
+        let quiz = row("chimie quiz.pdf", &["Chimie"]);
+        let notes = row("phys notes.pdf", &["Physique"]);
+
+        assert_eq!(news(&[&scan]), None);
+
+        // The file with no guess does not count: the other gets its own notification.
+        let one = news(&[&scan, &lab]).unwrap();
+        assert_eq!(
+            words(&one, "Downloads"),
+            (
+                "Physique - labo 3.pdf".to_owned(),
+                "New in Downloads. Looks like Physique.".to_owned()
+            )
+        );
+        assert!(matches!(one, News::One(_)));
+
+        let several = news(&[&quiz, &lab, &scan, &notes]).unwrap();
+        assert_eq!(
+            words(&several, "Downloads"),
+            (
+                "3 new files in Downloads".to_owned(),
+                "2 look like Physique, 1 looks like Chimie.".to_owned()
+            )
+        );
+    }
+
+    #[test]
+    fn a_file_is_news_once_and_never_at_the_first_look() {
+        let mut told = Told::default();
+        let old = row("was-there.pdf", &["Physique"]);
+        let lab = row("Physique - labo 3.pdf", &["Physique"]);
+
+        // What is there when Shelf starts is not news.
+        assert!(told.unseen(std::slice::from_ref(&old)).is_empty());
+
+        let fresh = [old, lab];
+        let unseen = told.unseen(&fresh);
+        assert_eq!(unseen.len(), 1);
+        assert_eq!(unseen[0].name, "Physique - labo 3.pdf");
+        // Seen now, also after it left and came back with the moment it had: that is what Undo does.
+        assert!(told.unseen(&fresh[..1]).is_empty());
+        assert!(told.unseen(&fresh).is_empty());
+    }
+
+    #[test]
+    fn a_notification_about_a_file_that_is_no_longer_new_is_outdated() {
+        let mut told = Told::default();
+        let lab = row("Physique - labo 3.pdf", &["Physique"]);
+        told.posted("sift-file:lab".to_owned(), About::File(guess(&lab).unwrap()));
+        told.posted(
+            "sift-moved:4".to_owned(),
+            About::Moved {
+                action: 4,
+                file: "old.pdf".to_owned(),
+            },
+        );
+
+        assert!(told.outdated(std::slice::from_ref(&lab)).is_empty());
+        // Filed in the panel: its notification goes. The one with Undo stays.
+        assert_eq!(told.outdated(&[]), ["sift-file:lab"]);
+        assert_eq!(told.take("sift-file:lab"), None);
+        assert!(told.take("sift-moved:4").is_some());
+    }
+}

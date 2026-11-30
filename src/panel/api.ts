@@ -14,6 +14,12 @@ export const runningModules = () => invoke<RunningModule[]>("modules_running");
 
 export const hidePanel = () => invoke<void>("panel_hide");
 
+/**
+ * The tab the panel was asked to show, by its module's id, once. `null` most of the time: the panel then shows the
+ * tab used last. Sift asks for its tab when one of its notifications is clicked.
+ */
+export const askedTab = () => invoke<string | null>("panel_asked_tab");
+
 /** The theme for light mode and for dark mode, by name. "system" is the system's own look. */
 export type Theme = {
     light: string;

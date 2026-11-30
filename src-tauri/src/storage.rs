@@ -12,6 +12,10 @@ use crate::{
     settings,
 };
 
+/// From this size on, in bytes, a file that can be cleared is large: the page says so in orange, and "Storage" gets
+/// an orange dot. 1 MB is about 5,000 moves in the action log.
+const LARGE: u64 = 1024 * 1024;
+
 /// One of Shelf's own files, as the page shows it.
 #[derive(Debug, Serialize)]
 pub struct Stored {
@@ -26,6 +30,8 @@ pub struct Stored {
     pub detail: String,
     /// What clearing it does, for the person to read first. `None` for a file that is not cleared from the window.
     pub warning: Option<String>,
+    /// Whether it has grown large enough to say so. Never for a file that is not cleared from the window.
+    pub large: bool,
 }
 
 impl Stored {
@@ -35,17 +41,30 @@ impl Stored {
     }
 }
 
+/// Whether a file of this size is large, for one that can be cleared.
+pub fn is_large(size: u64) -> bool {
+    size >= LARGE
+}
+
+/// Whether one of these files of the data folder is large: the files that can be cleared, by name. Only their sizes
+/// are read.
+pub fn needs_a_look(data: &Path, files: &[&str]) -> bool {
+    files.iter().any(|file| is_large(Stored::size_of(data, file)))
+}
+
 /// The action log. Clearing it gives up Undo for the moves it lists.
 pub fn log(log: &ActionLog, data: &Path) -> Stored {
     // An undo is a line too, but not a move to count.
     let moves = log.actions().map_or(0, |actions| {
         actions.iter().filter(|action| action.undoes.is_none()).count()
     });
+    let size = Stored::size_of(data, log::FILE);
     Stored {
         file: log::FILE,
         title: "Action log",
         about: "Every move Shelf made. Undo needs it.",
-        size: Stored::size_of(data, log::FILE),
+        size,
+        large: is_large(size),
         detail: if moves == 1 {
             "1 move".to_owned()
         } else {
@@ -68,5 +87,25 @@ pub fn settings(data: &Path) -> Stored {
         size: Stored::size_of(data, settings::FILE),
         detail: String::new(),
         warning: None,
+        large: false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scratch::Scratch;
+
+    #[test]
+    fn a_file_that_can_be_cleared_needs_a_look_from_one_megabyte_on() {
+        let scratch = Scratch::new("storage-large");
+        let files = [log::FILE, "sift-aside.json"];
+        fs::write(scratch.dir().join(log::FILE), vec![b'.'; 1024 * 1024 - 1]).unwrap();
+        // The settings file is not one of them, however big.
+        fs::write(scratch.dir().join(settings::FILE), vec![b'.'; 2 * 1024 * 1024]).unwrap();
+        assert!(!needs_a_look(scratch.dir(), &files));
+
+        fs::write(scratch.dir().join("sift-aside.json"), vec![b'.'; 1024 * 1024]).unwrap();
+        assert!(needs_a_look(scratch.dir(), &files));
     }
 }

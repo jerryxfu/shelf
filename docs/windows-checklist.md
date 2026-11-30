@@ -24,6 +24,8 @@ minutes. Tick what works, and write a few words next to anything that does not o
 - [ ] The icon is there. It is the placeholder app icon, not the shelf drawing used on macOS.
 - [ ] Left click opens a menu with Show Shelf, Settings… and Quit Shelf.
 - [ ] Right click opens the same menu.
+- [ ] With Sift on, put a new file in Downloads: the icon gets a blue dot in its top right corner. File it or
+      skip it: the dot goes.
 - [ ] Note which click feels right. On Windows, a left click usually opens the app and a right click the menu.
 
 ## The panel

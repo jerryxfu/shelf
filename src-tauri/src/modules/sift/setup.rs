@@ -44,6 +44,11 @@ pub struct Page {
     pub watched: Watched,
     /// How many days a hidden file stays hidden. 0 means for good.
     pub hide_days: u32,
+    /// Whether a notification says so when a new file has a guess.
+    pub notify: bool,
+    /// Whether Shelf may post notifications at all. The command that answers the page fills it in: asking takes
+    /// the system.
+    pub may_notify: Option<crate::notify::State>,
 }
 
 impl Page {
@@ -176,6 +181,8 @@ pub fn read(at: &Where) -> Page {
                 .then(|| "Not there any more. Sift has nothing to list until it is back.".to_owned()),
         },
         hide_days: config.hide_days,
+        notify: config.notify,
+        may_notify: None,
     }
 }
 
@@ -226,6 +233,14 @@ pub fn set_watched(at: &Where, folder: Option<&Path>) -> Result<(), String> {
 pub fn set_hide_days(at: &Where, days: u32) -> Result<(), String> {
     change(at, |config| {
         config.hide_days = days;
+        Ok(())
+    })
+}
+
+/// Sets whether a notification says so when a new file has a guess.
+pub fn set_notify(at: &Where, on: bool) -> Result<(), String> {
+    change(at, |config| {
+        config.notify = on;
         Ok(())
     })
 }
@@ -306,7 +321,7 @@ fn tidy(keywords: &[String]) -> Vec<String> {
 }
 
 /// The end of a path: the folder's own name.
-fn last(path: &Path) -> String {
+pub(super) fn last(path: &Path) -> String {
     let name = path.file_name().unwrap_or(path.as_os_str());
     name.to_string_lossy().into_owned()
 }

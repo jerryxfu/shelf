@@ -33,7 +33,7 @@ use tauri::{AppHandle, Listener, Manager};
 
 use crate::{
     modules::{shelf, sift},
-    panel, settings_window,
+    notify, panel, settings_window,
 };
 
 /// The folder named by `SHELF_DATA_DIR`, if it is set.
@@ -68,6 +68,24 @@ fn run(app: &AppHandle, line: &str) {
             crate::tray::toggle_label(app),
             tray_state(app)
         ),
+        // The tray alone: `state` asks Sift for its list, and that look sets the dot.
+        "tray" => println!("[dev] {}", tray_state(app)),
+        // Notifications. Each step is said on a `[notify]` line. Only an app bundle really posts.
+        "notify-state" => {
+            // Not on the main thread: it waits for the system's answer.
+            std::thread::spawn(|| println!("[notify] state: {:?}", notify::state()));
+        }
+        "notify-test" => notify::post(&notify::Notice {
+            id: "shelf-test".to_owned(),
+            title: "A test from Shelf".to_owned(),
+            body: "This is what a notification looks like.".to_owned(),
+            button: None,
+        }),
+        // `notify-click <name>` is a click on the notification, `notify-click <name>|<action>` one on its button.
+        "notify-click" => match rest.rsplit_once('|') {
+            Some((id, action)) => notify::click(id, notify::Click::Button(action.to_owned())),
+            None => notify::click(rest, notify::Click::Notice),
+        },
         "quit" => app.exit(0),
         "eval" => eval(app, panel::LABEL, rest),
         "settings" => {
@@ -297,20 +315,26 @@ fn tray_state(app: &AppHandle) -> String {
         let item = inner.ns_status_item()?;
         let button = item.button(MainThreadMarker::new()?)?;
         Some(format!(
-            "visible {}, length {}, button has a window {}, button frame {:?}",
+            "visible {}, length {}, button has a window {}, button frame {:?}, template {:?}",
             item.isVisible(),
             item.length(),
             button.window().is_some(),
             button.frame(),
+            button.image().map(|image| image.isTemplate()),
         ))
     });
-    format!("tray: rect {:?}, native {native:?}", tray.rect())
+    format!(
+        "tray: dot {}, rect {:?}, native {native:?}",
+        crate::tray::is_marked(app),
+        tray.rect()
+    )
 }
 
 #[cfg(not(target_os = "macos"))]
 fn tray_state(app: &AppHandle) -> String {
     format!(
-        "tray: rect {:?}",
+        "tray: dot {}, rect {:?}",
+        crate::tray::is_marked(app),
         app.tray_by_id(crate::tray::TRAY).map(|tray| tray.rect())
     )
 }

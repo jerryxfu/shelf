@@ -145,6 +145,10 @@ export type SiftSetup = {
     };
     /** How many days a hidden file stays hidden. 0 means for good. */
     hideDays: number;
+    /** Whether a notification says so when a new file has a guess. */
+    notify: boolean;
+    /** Whether Shelf may post notifications. "unavailable": this build cannot, or this system has none yet. */
+    mayNotify: "allowed" | "notAsked" | "denied" | "unavailable" | null;
 };
 
 export const readSetup = () => invoke<SiftSetup>("sift_settings");
@@ -159,3 +163,6 @@ export const addFolders = (folders: string[]) => inTurn(() => invoke<SiftSetup>(
 export const setWatched = (folder: string | null) => inTurn(() => invoke<SiftSetup>("sift_set_watched", {folder}));
 
 export const setHideDays = (days: number) => inTurn(() => invoke<SiftSetup>("sift_set_hide_days", {days}));
+
+/** Sets whether a notification says so when a new file has a guess. Switched on, the system asks the person once. */
+export const setNotify = (on: boolean) => inTurn(() => invoke<SiftSetup>("sift_set_notify", {on}));

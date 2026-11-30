@@ -216,6 +216,11 @@ html[data-platform="other"] .settings {
     color: var(--text-2);
     font-size: 12px;
     font-variant-numeric: tabular-nums;
+
+    // A file that has grown large.
+    &--warn {
+        color: var(--warn);
+    }
 }
 
 .set_btn {

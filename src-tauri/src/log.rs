@@ -224,7 +224,7 @@ impl fmt::Display for Error {
             ),
             Self::Unknown(id) => write!(f, "the log has no action {id}"),
             Self::AlreadyUndone(id) => write!(f, "action {id} was already undone"),
-            Self::IsAnUndo(id) => write!(f, "action {id} is an undo, and an undo cannot be undone"),
+            Self::IsAnUndo(id) => write!(f, "action {id} is already an undo. It cannot be undone."),
             Self::Io(error) => write!(f, "{error}"),
         }
     }

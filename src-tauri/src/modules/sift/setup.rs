@@ -46,6 +46,8 @@ pub struct Page {
     pub hide_days: u32,
     /// Whether a notification says so when a new file has a guess.
     pub notify: bool,
+    /// Whether a new file with a sure guess is moved without a click.
+    pub auto_move: bool,
     /// Whether Shelf may post notifications at all. The command that answers the page fills it in: asking takes
     /// the system.
     pub may_notify: Option<crate::notify::State>,
@@ -177,11 +179,11 @@ pub fn read(at: &Where) -> Page {
             path: config::written(&watched, at.home),
             name: last(&watched),
             chosen: !config.watched_folder.trim().is_empty(),
-            problem: (!watched.is_dir())
-                .then(|| "Not there any more. Sift has nothing to list until it is back.".to_owned()),
+            problem: (!watched.is_dir()).then(|| "Could not find the folder.".to_owned()),
         },
         hide_days: config.hide_days,
         notify: config.notify,
+        auto_move: config.auto_move,
         may_notify: None,
     }
 }
@@ -241,6 +243,14 @@ pub fn set_hide_days(at: &Where, days: u32) -> Result<(), String> {
 pub fn set_notify(at: &Where, on: bool) -> Result<(), String> {
     change(at, |config| {
         config.notify = on;
+        Ok(())
+    })
+}
+
+/// Sets whether a new file with a sure guess is moved without a click.
+pub fn set_auto_move(at: &Where, on: bool) -> Result<(), String> {
+    change(at, |config| {
+        config.auto_move = on;
         Ok(())
     })
 }
@@ -329,13 +339,14 @@ pub(super) fn last(path: &Path) -> String {
 /// Why a line of the list cannot be used, for its card.
 fn why_not(error: &io::Error) -> String {
     match error.kind() {
-        io::ErrorKind::NotFound => "Not there any more. Sift passes over it until it is back.".to_owned(),
-        io::ErrorKind::NotADirectory => "This is a file, not a folder. Sift passes over it.".to_owned(),
+        io::ErrorKind::NotFound => "Not there anymore.".to_owned(),
+        io::ErrorKind::NotADirectory => "This is a file, not a folder. Ignored.".to_owned(),
         // What macOS answers when the person said no to its question about a protected folder.
         io::ErrorKind::PermissionDenied if cfg!(target_os = "macos") => {
-            "Shelf is not allowed to look in it. Allow it in System Settings, under Privacy & Security.".to_owned()
+            "Shelf does not have permission to look in it. Allow it in System Settings, under Privacy & Security."
+                .to_owned()
         }
-        io::ErrorKind::PermissionDenied => "Shelf is not allowed to look in it.".to_owned(),
+        io::ErrorKind::PermissionDenied => "Shelf does not have permission to look in it.".to_owned(),
         _ => format!("Shelf cannot look in it: {error}"),
     }
 }
@@ -450,13 +461,7 @@ mod tests {
         // The keywords of a course that is gone have no button to show under: they are a card, which says so.
         let said: Vec<bool> = page.cards.iter().map(|card| card.problem.is_some()).collect();
         assert_eq!(said, [true, false, false, true]);
-        assert!(
-            page.cards[0]
-                .problem
-                .as_ref()
-                .unwrap()
-                .starts_with("Not there any more")
-        );
+        assert!(page.cards[0].problem.as_ref().unwrap().starts_with("Not there anymore"));
         assert_eq!((page.cards[1].found.len(), page.cards[2].name.as_str()), (3, "Taxes"));
 
         // With the two taken off the list, nothing needs a look.

@@ -1,6 +1,6 @@
 import {useState} from "react";
 
-import {type General, restartShelf, saveTheme, setModule} from "./api.ts";
+import {type General, readGeneral, restartShelf, saveTheme, setModule} from "./api.ts";
 import {Problem, Section, Switch, Title} from "./controls.tsx";
 import type {Theme} from "../panel/api.ts";
 import {THEMES, useSystemDark, wearTheme} from "../panel/theme.ts";
@@ -39,7 +39,7 @@ export default function GeneralPage({general, onChanged}: Props) {
         return (
             <>
                 <Title>General</Title>
-                <Problem text={general.problem}/>
+                <Problem text={general.problem} onReset={() => readGeneral().then(onChanged, console.error)}/>
             </>
         );
     }
@@ -73,7 +73,6 @@ export default function GeneralPage({general, onChanged}: Props) {
                     </div>
                 )}
             </div>
-            <p className="set_hint">A module that is off starts nothing and shows nothing.</p>
 
             <Section title="Theme"/>
             <div className="set_card">

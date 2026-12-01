@@ -1,6 +1,6 @@
 //! The modules Shelf is built from, and which of them run.
 //!
-//! A module is one ability of the app: the shelf, Sift. Modules are built into the app. Each has its own folder here
+//! A module is one ability of the app: the shelf, Sift, a model to ask. Modules are built into the app. Each has its own folder here
 //! and describes itself with a [`Module`], and [`ALL`] lists them.
 //!
 //! Plain Rust: nothing in this file knows about Tauri. Starting the modules that run is done in `lib.rs`.
@@ -11,6 +11,7 @@
 
 use crate::settings::Settings;
 
+pub mod ai;
 pub mod shelf;
 pub mod sift;
 
@@ -62,7 +63,7 @@ impl Module {
 }
 
 /// Every module, in the order the interface shows them.
-pub const ALL: &[&Module] = &[&shelf::MODULE, &sift::MODULE];
+pub const ALL: &[&Module] = &[&shelf::MODULE, &sift::MODULE, &ai::MODULE];
 
 /// The settings of a new installation: every module is listed, and on.
 pub fn default_settings() -> Settings {

@@ -1,0 +1,401 @@
+<!doctype html>
+<!--
+  Shelf: Sift with the AI module, seventh design round (30 Nov 2026). A clickable mock-up, not code to copy.
+
+  What is new since round 6, which is the view as built:
+  - A folder the model guessed, next to a folder the file's name names. The name's guess keeps its dot. The model's
+    guess has a sparkle in place of the dot.
+  - Two strengths of a model's guess: sure (tinted and ringed, as a named folder) and unsure (first in the row, with
+    the sparkle, not tinted).
+  - What a card shows while the model is asked, and with no model.
+  - Two panels, to compare where the model's reason goes: in the tooltip of the folder (1), or in a line (2).
+  - The notification for a model's guess, and the AI page of the settings window.
+
+  The file pictures are drawings. All names are made up.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shelf: Sift with the AI module, design round 7</title>
+<style>
+  :root { color-scheme: light dark; --page: #ececf0; --ink: #1d1d1f; --ink-2: #6e6e73; --seg: rgb(0 0 0 / 7%); --seg-on: #fff; }
+  @media (prefers-color-scheme: dark) {
+    :root { --page: #161618; --ink: #f5f5f7; --ink-2: #a1a1a6; --seg: rgb(255 255 255 / 10%); --seg-on: #636366; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 20px 12px 40px; background: var(--page); color: var(--ink);
+    font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+  button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: default; }
+
+  .top { max-width: 760px; margin: 0 auto 18px; }
+  .top h1 { margin: 0 0 2px; font-size: 17px; font-weight: 600; }
+  .top p { margin: 0 0 12px; color: var(--ink-2); }
+  .tools { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 8px 12px; }
+  .tools label { color: var(--ink-2); }
+  .seg { display: inline-flex; padding: 2px; border-radius: 8px; background: var(--seg); }
+  .seg button { padding: 3px 12px; border-radius: 6px; color: var(--ink-2); }
+  .seg button[aria-pressed="true"] { background: var(--seg-on); color: var(--ink); box-shadow: 0 0 0 .5px rgb(0 0 0 / 14%), 0 1px 2px rgb(0 0 0 / 14%); }
+
+  .stage { display: flex; flex-wrap: wrap; justify-content: center; gap: 26px 22px; }
+  .way { width: 364px; max-width: 100%; }
+  .way.wide { width: 750px; }
+  .way h2 { margin: 0 0 2px; font-size: 14px; font-weight: 600; }
+  .way > p { margin: 0 0 10px; color: var(--ink-2); }
+  .way:not(.wide) > p { min-height: 4.35em; }
+  .desk { padding: 24px 22px; border-radius: 18px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+  .desk[data-scheme="light"] { background: linear-gradient(135deg, #aebfe6, #e6c3d6 55%, #f2dbb8); }
+  .desk[data-scheme="dark"] { background: linear-gradient(135deg, #1b2748, #3d2545 55%, #46331f); }
+
+  .notes { max-width: 760px; margin: 30px auto 0; }
+  .notes h2 { font-size: 14px; margin: 22px 0 6px; }
+  .notes ul { margin: 0; padding-left: 18px; }
+  .notes li { margin: 3px 0; }
+
+  /* ---------- colours, for the panel, the notification and the settings window ---------- */
+  [data-scheme="light"] > * {
+    --text: #1d1d1f; --text-2: #6e6e73; --line: rgb(0 0 0 / 12%);
+    --hover: rgb(0 0 0 / 6%); --press: rgb(0 0 0 / 12%); --fill: rgb(0 0 0 / 6%);
+    --card: rgb(255 255 255 / 58%); --material: rgb(246 246 248 / 80%); --solid: #f5f5f7; --side: #e9e9ee; --field: #fff;
+    --accent: #0071e3; --ok: #248a3d; --warn: #b25000;
+    --c0: #2fb350; --c1: #a550d8; --c2: #f08c00; --c3: #007aff; --c4: #f0366a;
+    --paper: #fff; --paper-line: rgb(0 0 0 / 24%);
+  }
+  [data-scheme="dark"] > * {
+    --text: #f5f5f7; --text-2: #a1a1a6; --line: rgb(255 255 255 / 14%);
+    --hover: rgb(255 255 255 / 8%); --press: rgb(255 255 255 / 16%); --fill: rgb(255 255 255 / 10%);
+    --card: rgb(255 255 255 / 7%); --material: rgb(38 38 42 / 80%); --solid: #2a2a2e; --side: #232327; --field: rgb(255 255 255 / 8%);
+    --accent: #0a84ff; --ok: #30d158; --warn: #ff9f0a;
+    --c0: #30d158; --c1: #bf5af2; --c2: #ff9f0a; --c3: #0a84ff; --c4: #ff375f;
+    --paper: #f2f2f4; --paper-line: rgb(0 0 0 / 40%);
+  }
+
+  /* ---------- the panel, as built ---------- */
+  .panel { position: relative; width: 320px; height: 460px; flex: none; display: flex; flex-direction: column;
+    overflow: hidden; border-radius: 12px; color: var(--text); background: var(--material);
+    -webkit-backdrop-filter: blur(30px) saturate(1.6); backdrop-filter: blur(30px) saturate(1.6);
+    box-shadow: 0 0 0 .5px var(--line), 0 14px 40px rgb(0 0 0 / 28%); user-select: none; -webkit-user-select: none; }
+  .header { display: flex; align-items: center; gap: 4px; flex: none; height: 36px; padding: 0 8px; border-bottom: 1px solid var(--line); }
+  .tab { display: flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 6px; color: var(--text-2); }
+  .tab.on { background: var(--hover); color: var(--text); font-weight: 600; }
+  .n { min-width: 17px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 11px;
+    font-weight: 600; line-height: 17px; text-align: center; }
+  .n:empty { display: none; }
+  .ib { display: grid; place-items: center; flex: none; width: 22px; height: 22px; border-radius: 6px; color: var(--text-2); }
+  .ib:hover { background: var(--hover); color: var(--text); }
+  .list { flex: 1; min-height: 0; margin: 0; padding: 6px 6px 0; overflow-y: auto; list-style: none; }
+  .file, .done { margin-bottom: 4px; border-radius: 10px; background: var(--card); box-shadow: 0 0 0 .5px var(--line); }
+  .row { display: flex; align-items: center; gap: 1px; height: 43px; padding: 0 5px 0 8px; }
+  .who { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; height: 100%; }
+  .pic { flex: none; width: 28px; height: 28px; display: block; }
+  .txt { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+  .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+  .meta { display: flex; align-items: center; gap: 5px; color: var(--text-2); font-size: 11px; white-space: nowrap; }
+  .chip { display: inline-flex; align-items: center; gap: 5px; flex: none; height: 22px; padding: 0 8px;
+    border-radius: 6px; background: var(--fill); font-size: 12px; white-space: nowrap; }
+  .chip:hover { background: var(--press); }
+  .chip.plain { background: none; box-shadow: inset 0 0 0 .5px var(--line); }
+  .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+  .chip.sure { background: color-mix(in srgb, var(--c) 20%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 75%, transparent); font-weight: 500; }
+  .chip.sure:hover { background: color-mix(in srgb, var(--c) 32%, transparent); }
+  .stack { display: flex; align-items: flex-start; gap: 4px; padding: 0 6px 8px 8px; }
+  .stack .chips { display: flex; flex-wrap: wrap; gap: 4px; flex: 1; min-width: 0; max-height: 22px; overflow: hidden; }
+  .stack.open .chips { max-height: none; }
+  .unfold { display: inline-flex; align-items: center; gap: 1px; flex: none; height: 22px; padding: 0 3px 0 5px; border-radius: 6px;
+    color: var(--text-2); font-size: 11px; }
+  .unfold:hover { background: var(--hover); color: var(--text); }
+  .stack.open .unfold svg { transform: rotate(180deg); }
+  .stack:not(.has-more) .unfold { visibility: hidden; }
+  .done { display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 6px 0 10px; color: var(--text-2); }
+  .done svg { flex: none; }
+  .done .ok { color: var(--ok); }
+  .done .name { flex: 1; min-width: 0; font-weight: 400; }
+  .to { display: inline-flex; align-items: center; gap: 5px; flex: none; max-width: 40%; color: var(--text); white-space: nowrap; }
+  .empty { padding: 18px 8px; color: var(--text-2); text-align: center; }
+
+  /* ---------- new in this round ---------- */
+  /* The sparkle: in a folder button it takes the dot's place and the folder's colour. */
+  .spark { flex: none; color: var(--c, var(--text-2)); margin: 0 -1.5px; }
+  /* While the model is asked: a sparkle at the end of the meta line, breathing. */
+  .asking { display: inline-flex; align-items: center; gap: 3px; }
+  .asking svg { animation: breathe 1.2s ease-in-out infinite; }
+  @keyframes breathe { 50% { opacity: .25; } }
+  /* Panel 2: the model's reason, under the folders. */
+  .reason { display: flex; align-items: center; gap: 5px; margin: -3px 8px 7px 9px; color: var(--text-2); font-size: 11px;
+    overflow: hidden; white-space: nowrap; }
+  .reason span { overflow: hidden; text-overflow: ellipsis; }
+
+  /* ---------- a macOS notification ---------- */
+  .notice { display: flex; align-items: center; gap: 10px; width: 344px; max-width: 100%; padding: 10px 12px; border-radius: 16px;
+    color: var(--text); background: var(--material); -webkit-backdrop-filter: blur(30px); backdrop-filter: blur(30px);
+    box-shadow: 0 0 0 .5px var(--line), 0 8px 24px rgb(0 0 0 / 20%); }
+  .app { flex: none; width: 36px; height: 36px; border-radius: 9px; background: linear-gradient(160deg, #7a8cf0, #b37ae6);
+    display: grid; place-items: center; color: #fff; }
+  .notice b { display: block; font-weight: 600; }
+  .notice span { flex: 1; min-width: 0; line-height: 1.3; }
+  .notice .chip { background: var(--fill); }
+  .label { align-self: flex-start; margin: 4px 0 -6px 4px; font-size: 11px; font-weight: 600; opacity: .7; color: var(--text); }
+
+  /* ---------- the settings window ---------- */
+  .win { display: flex; width: 640px; max-width: 100%; height: 400px; border-radius: 12px; overflow: hidden; color: var(--text);
+    background: var(--solid); box-shadow: 0 0 0 .5px var(--line), 0 14px 40px rgb(0 0 0 / 28%); }
+  .side { width: 158px; flex: none; padding: 44px 8px 10px; background: var(--side); border-right: 1px solid var(--line); position: relative; }
+  .lights { position: absolute; top: 14px; left: 14px; display: flex; gap: 8px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; }
+  .lights i:nth-child(2) { background: #febc2e; } .lights i:nth-child(3) { background: #28c840; }
+  .nav { display: flex; align-items: center; gap: 8px; width: 100%; height: 28px; padding: 0 8px; border-radius: 6px; text-align: left; }
+  .nav.on { background: var(--press); font-weight: 500; }
+  .page { flex: 1; min-width: 0; padding: 20px 24px; overflow-y: auto; }
+  .page h3 { margin: 0 0 2px; font-size: 16px; font-weight: 600; }
+  .page > p { margin: 0 0 14px; color: var(--text-2); }
+  .group { margin: 0 0 14px; border-radius: 10px; background: var(--card); box-shadow: 0 0 0 .5px var(--line); }
+  .line { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 6px 12px; }
+  .line + .line { border-top: 1px solid var(--line); }
+  .line > span:first-child { flex: 1; min-width: 0; }
+  .line small { display: block; color: var(--text-2); font-size: 11px; }
+  .line small.warn { color: var(--warn); }
+  .line small.good { color: var(--ok); }
+  .field { height: 24px; padding: 0 8px; border-radius: 6px; background: var(--field); box-shadow: inset 0 0 0 .5px var(--line);
+    display: inline-flex; align-items: center; gap: 6px; font-size: 12px; white-space: nowrap; }
+  .field.mono { font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; }
+  .field.off { color: var(--text-2); }
+  .btn { height: 24px; padding: 0 10px; border-radius: 6px; background: var(--fill); font-size: 12px; }
+  .btn:hover { background: var(--press); }
+  .switch { flex: none; width: 34px; height: 20px; border-radius: 10px; background: var(--accent); position: relative; }
+  .switch::after { content: ""; position: absolute; top: 2px; right: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; }
+</style>
+</head>
+<body>
+
+<div class="top">
+  <h1>Sift with the AI module, design round 7</h1>
+  <p>What changes on a card when a model guesses the folder. The folder buttons click. Rest the pointer on a sparkle button to read the model's reason.</p>
+  <div class="tools">
+    <label>The Mac is in</label>
+    <span><span class="seg" id="mode">
+      <button data-v="light" aria-pressed="true">Light mode</button>
+      <button data-v="dark" aria-pressed="false">Dark mode</button>
+    </span></span>
+    <label>The model</label>
+    <span><span class="seg" id="model">
+      <button data-v="asking" aria-pressed="false">is being asked</button>
+      <button data-v="answered" aria-pressed="true">has answered</button>
+      <button data-v="none" aria-pressed="false">does not answer</button>
+    </span></span>
+  </div>
+</div>
+
+<div class="stage">
+  <section class="way">
+    <h2>1. The reason in the tooltip</h2>
+    <p>The card keeps its height. The sparkle says "the model guessed this". The reason shows when the pointer rests on the button, and it is written in the action log.</p>
+    <div class="desk"><div class="panel" data-reason="tip"></div></div>
+  </section>
+  <section class="way">
+    <h2>2. The reason in a line</h2>
+    <p>The same, with the reason under the folders. A card with a guess from the model is 15 points taller. A card with a guess from the name does not change.</p>
+    <div class="desk"><div class="panel" data-reason="line"></div></div>
+  </section>
+
+  <section class="way">
+    <h2>3. The notification</h2>
+    <p>The same words as today, for a sure guess only. The model's reason takes the place of "New in Downloads".</p>
+    <div class="desk">
+      <span class="label">From the name, as today</span>
+      <div class="notice"><i class="app" data-g="shelf"></i><span><b>Physique - labo 3.pdf</b>New in Downloads. Looks like Physique.</span><button class="chip">Move to Physique</button></div>
+      <span class="label">From the model</span>
+      <div class="notice"><i class="app" data-g="shelf"></i><span><b>devoir 4 - cinématique.docx</b>Looks like Physique: kinematics is a physics topic.</span><button class="chip">Move to Physique</button></div>
+    </div>
+  </section>
+  <section class="way">
+    <h2>4. With no model</h2>
+    <p>Choose "does not answer" at the top. The cards are the cards of today, and the panel says nothing about it. The settings window does, on the AI page.</p>
+    <div class="desk">
+      <span class="label">The action log, for a file moved on a model's guess</span>
+      <div class="notice" style="border-radius: 10px"><span style="font: 11px/1.5 ui-monospace, Menlo, monospace">"reason": "You chose Physique. The model said Physique: kinematics is a physics topic."</span></div>
+      <span class="label">When the model was wrong</span>
+      <div class="notice" style="border-radius: 10px"><span style="font: 11px/1.5 ui-monospace, Menlo, monospace">"reason": "You chose English. The model said Histoire: an essay about the French Revolution."</span></div>
+    </div>
+  </section>
+
+  <section class="way wide">
+    <h2>5. The AI page of the settings window</h2>
+    <p>A fourth page in the sidebar. Click the first line's status to switch between a server that answers and one that does not.</p>
+    <div class="desk"><div class="win">
+      <div class="side"><span class="lights"><i></i><i></i><i></i></span>
+        <button class="nav" data-g="sliders">General</button><button class="nav" data-g="filter">Sift</button>
+        <button class="nav on" data-g="spark">AI</button><button class="nav" data-g="drive">Storage</button></div>
+      <div class="page">
+        <h3>AI</h3>
+        <p>A model that runs on this Mac. Nothing leaves it.</p>
+        <div class="group">
+          <div class="line"><span>Server<small id="status" class="good"></small></span><span class="field mono">http://localhost:1234</span></div>
+          <div class="line"><span>Model<small id="model-note"></small></span><span class="field" id="model-field"></span></div>
+        </div>
+        <div class="group">
+          <div class="line"><span>Sift<small>Guess a folder when the file's name gives none.</small></span><i class="switch"></i></div>
+        </div>
+        <div class="group">
+          <div class="line"><span>Try it<small id="try-note">Asks the model about a made-up file name.</small></span><button class="btn" id="try">Try</button></div>
+        </div>
+      </div>
+    </div></div>
+  </section>
+</div>
+
+<div class="notes">
+  <h2>What a card says</h2>
+  <ul>
+    <li><b>A dot, tinted and ringed:</b> the file's name names this folder. As today.</li>
+    <li><b>A sparkle, tinted and ringed:</b> the model is sure.</li>
+    <li><b>A sparkle, first in the row, not tinted:</b> the model is not sure. No notification for these.</li>
+    <li><b>A breathing sparkle after the time:</b> the model is being asked. The folders are in their usual order meanwhile.</li>
+    <li><b>The row does not jump under the pointer.</b> If the answer comes while the pointer is over the card, the folders change order once it leaves.</li>
+    <li><b>The model is only asked when the name gives no guess.</b> "Physique - labo 3.pdf" never reaches it.</li>
+  </ul>
+</div>
+
+<script>
+  const FOLDERS = ['Chimie', 'English', 'Histoire', 'Physique', 'Travail de session'];
+  // `m`: the folder the name names. `ai`: what the model answers, and whether it is sure.
+  const FILES = [
+    {n: 'devoir 4 - cinématique.docx', s: '48 KB', kind: 'DOCX', when: '10:51', pic: 'doc', ai: 'Physique', sure: true, why: 'Kinematics is a physics topic.'},
+    {n: 'Physique - labo 3.pdf', s: '1.2 MB', kind: 'PDF', when: '10:42', pic: 'pdf0', m: 'Physique'},
+    {n: 'scan_0042.pdf', s: '640 KB', kind: 'PDF', when: '10:15', pic: 'pdf1', ai: 'Chimie', sure: true, why: 'Downloaded from the Chimie course page.'},
+    {n: 'essay draft v2.docx', s: '52 KB', kind: 'DOCX', when: '09:31', pic: 'doc', ai: 'English', sure: false, why: 'An essay, perhaps for English.'},
+    {n: 'IMG_2291.png', s: '2.4 MB', kind: 'PNG', when: '08:02', pic: 'img'},
+  ];
+
+  const glyph = (d, s) => '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+    'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
+  const G = {
+    x: s => glyph('<path d="M18 6 6 18M6 6l12 12"/>', s),
+    find: s => glyph('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/>', s),
+    down: s => glyph('<path d="m6 9 6 6 6-6"/>', s),
+    check: s => glyph('<path d="M20 6 9 17l-5-5"/>', s),
+    arrow: s => glyph('<path d="M5 12h14M13 6l6 6-6 6"/>', s),
+    spark: s => glyph('<path d="M9.94 15.5A2 2 0 0 0 8.5 14.06l-6.14-1.58a.5.5 0 0 1 0-.96L8.5 9.94A2 2 0 0 0 9.94 8.5l1.58-6.14a.5.5 0 0 1 .96 0L14.06 8.5A2 2 0 0 0 15.5 9.94l6.14 1.58a.5.5 0 0 1 0 .96L15.5 14.06a2 2 0 0 0-1.44 1.44l-1.58 6.14a.5.5 0 0 1-.96 0z"/>', s),
+    sliders: s => glyph('<path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/>', s),
+    filter: s => glyph('<path d="M3 6h18M7 12h10M10 18h4"/>', s),
+    drive: s => glyph('<path d="M22 12H2M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1zM6 16h.01M10 16h.01"/>', s),
+    shelf: s => glyph('<path d="M3 7h18M3 17h18M6 7V3M12 7V4M17 7V2M7 17v-5M13 17v-6"/>', s),
+  };
+  document.querySelectorAll('[data-g]').forEach(el => { el.insertAdjacentHTML('afterbegin', G[el.dataset.g](el.classList.contains('app') ? 20 : 15)); });
+
+  const page = inner => '<rect x="5.5" y="1.5" width="21" height="29" rx="1.5" fill="var(--paper)" stroke="var(--paper-line)"/>' + inner;
+  const lines = (ys, w, c) => ys.map(y => '<rect x="8.5" y="' + y + '" width="' + w + '" height="1.3" fill="' + (c || '#b4b4ba') + '"/>').join('');
+  const PICS = {
+    pdf0: page('<rect x="8.5" y="5" width="11" height="2.4" fill="#3a3a3c"/>' + lines([10, 13], 15) +
+      '<rect x="8.5" y="17" width="15" height="9" fill="#d5e6ff"/><path d="m9.5 24.5 4-4 3 2.5 5.5-5" fill="none" stroke="#2f7cf6" stroke-width="1.3"/>'),
+    pdf1: '<rect x="5.5" y="1.5" width="21" height="29" rx="1.5" fill="#ebe7dc" stroke="var(--paper-line)"/>' +
+      '<g transform="rotate(-2 16 16)">' + lines([6, 9, 12, 15, 18, 21, 24], 14, '#8d877a') + '</g>',
+    img: '<rect x="2.5" y="5.5" width="27" height="21" rx="2.5" fill="#8cc4ff"/><circle cx="22" cy="12" r="3" fill="#ffd55c"/>' +
+      '<path d="M2.5 24 10 15l6 6 4-3.5 9.5 8V24a2.5 2.5 0 0 1-2.5 2.5H5A2.5 2.5 0 0 1 2.5 24Z" fill="#2f8f63"/>',
+    doc: '<rect x="8.5" y="1.5" width="20" height="25" rx="3" fill="var(--paper)" stroke="var(--paper-line)"/>' +
+      '<rect x="13" y="5.5" width="11" height="4" fill="#5cb5ff"/><rect x="13" y="10.5" width="11" height="4" fill="#2f86f0"/>' +
+      '<rect x="2" y="15" width="15" height="15" rx="3.5" fill="#1b5dc4"/>' +
+      '<text x="9.5" y="26.6" font-size="11.5" font-weight="700" fill="#fff" text-anchor="middle" font-family="-apple-system, sans-serif">W</text>',
+  };
+  const pic = name => '<svg class="pic" viewBox="0 0 32 32" aria-hidden="true">' + PICS[name] + '</svg>';
+  const colour = folder => 'var(--c' + FOLDERS.indexOf(folder) + ')';
+
+  let model = 'answered';
+  const panels = [...document.querySelectorAll('.panel')];
+
+  function mount(panel) {
+    const inLine = panel.dataset.reason === 'line';
+    const files = FILES.map(f => ({...f}));
+    panel.innerHTML = '<div class="header"><span class="tab">Shelf</span><span class="tab on">Sift <span class="n"></span></span>' +
+      '<button class="ib" style="margin-left: auto" data-act="again" title="Start again">' + G.x(14) + '</button></div><ul class="list"></ul>';
+
+    function row(f, i) {
+      if (f.to) {
+        return '<li class="done"><span class="ok">' + G.check(15) + '</span><span class="name">' + f.n + '</span>' + G.arrow(13) +
+          '<span class="to"><span class="dot" style="--c: ' + colour(f.to) + '"></span>' + f.to + '</span>' +
+          '<button class="chip plain" data-act="undo" data-i="' + i + '">Undo</button></li>';
+      }
+      // The model is only asked about a file whose name gives no guess.
+      const asked = !f.m && model !== 'none';
+      const guess = f.m || (asked && model === 'answered' ? f.ai : null);
+      const order = FOLDERS.filter(x => x === guess).concat(FOLDERS.filter(x => x !== guess));
+      const chips = order.map(x => {
+        const fromModel = x === guess && !f.m;
+        const tinted = x === guess && (f.m || f.sure);
+        const tip = fromModel ? (f.sure ? 'The model' : 'The model, not sure') + ': ' + f.why : 'Move to Session 3 / ' + x;
+        return '<button class="chip' + (tinted ? ' sure' : '') + '" style="--c: ' + colour(x) + '" data-act="file" data-i="' + i +
+          '" data-f="' + x + '" title="' + tip + '">' + (fromModel ? '<span class="spark">' + G.spark(11) + '</span>' : '<span class="dot"></span>') + x + '</button>';
+      }).join('');
+      const asking = asked && model === 'asking' ? '<span class="asking" title="Asking the model">· ' + G.spark(10) + '</span>' : '';
+      const reason = inLine && guess && !f.m
+        ? '<div class="reason">' + G.spark(10) + '<span>' + (f.sure ? '' : 'Not sure. ') + f.why + '</span></div>' : '';
+      return '<li class="file"><div class="row"><span class="who">' + pic(f.pic) +
+        '<span class="txt"><span class="name">' + f.n + '</span><span class="meta">' + f.kind + ' · ' + f.s + ' · ' + f.when + asking + '</span></span></span>' +
+        '<button class="ib" title="Skip for now">' + G.x(13) + '</button><button class="ib" title="Show in Finder">' + G.find(13) + '</button></div>' +
+        '<div class="stack' + (f.open ? ' open' : '') + '"><div class="chips">' + chips + '</div>' +
+        '<button class="unfold" data-act="fold" data-i="' + i + '"><span></span>' + G.down(13) + '</button></div>' + reason + '</li>';
+    }
+
+    function render() {
+      panel.querySelector('.list').innerHTML = files.map(row).join('');
+      panel.querySelector('.n').textContent = files.filter(f => !f.to).length || '';
+      panel.querySelectorAll('.stack').forEach(stack => {
+        const chips = [...stack.firstElementChild.children];
+        const under = chips.filter(chip => chip.offsetTop > chips[0].offsetTop).length;
+        stack.classList.toggle('has-more', under > 0);
+        stack.querySelector('.unfold span').textContent = stack.classList.contains('open') ? '' : '+' + under;
+      });
+    }
+    panel.addEventListener('click', event => {
+      const target = event.target.closest('[data-act]');
+      if (!target) return;
+      const f = files[target.dataset.i];
+      if (target.dataset.act === 'fold') f.open = !f.open;
+      if (target.dataset.act === 'file') f.to = target.dataset.f;
+      if (target.dataset.act === 'undo') delete f.to;
+      if (target.dataset.act === 'again') files.forEach(x => { delete x.to; });
+      render();
+    });
+    panel.rerender = render;
+    render();
+  }
+  panels.forEach(mount);
+
+  // ---------- the settings page ----------
+  let answers = true;
+  const byId = id => document.getElementById(id);
+  function settings() {
+    byId('status').className = answers ? 'good' : 'warn';
+    byId('status').textContent = answers ? 'Answers. LM Studio, 2 models.' : 'No answer at this address. Sift works without it.';
+    byId('model-field').className = answers ? 'field' : 'field off';
+    byId('model-field').innerHTML = (answers ? 'Qwen3.6 35B A3B' : 'Not known') + G.down(12);
+    byId('model-note').textContent = answers ? 'From the list the server gives.' : '';
+    byId('try-note').textContent = 'Asks the model about a made-up file name.';
+    byId('try-note').className = '';
+  }
+  byId('status').addEventListener('click', () => { answers = !answers; settings(); });
+  byId('try').addEventListener('click', () => {
+    byId('try-note').className = answers ? 'good' : 'warn';
+    byId('try-note').textContent = answers ? '"devoir 4 - cinématique.docx": Physique, sure. 1.4 s.' : 'No answer at http://localhost:1234.';
+  });
+  settings();
+
+  function seg(id, pick) {
+    byId(id).addEventListener('click', event => {
+      if (!event.target.dataset.v) return;
+      byId(id).querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b === event.target)));
+      pick(event.target.dataset.v);
+    });
+  }
+  const scheme = mode => document.querySelectorAll('.desk').forEach(desk => { desk.dataset.scheme = mode; });
+  seg('mode', scheme);
+  seg('model', value => { model = value; panels.forEach(panel => panel.rerender()); });
+  // For a screenshot of one state: ?mode=dark&model=asking
+  const asked = new URLSearchParams(location.search);
+  if (asked.get('model')) byId('model').querySelector('[data-v="' + asked.get('model') + '"]').click();
+  scheme(asked.get('mode') || 'light');
+  if (asked.get('mode')) byId('mode').querySelector('[data-v="' + asked.get('mode') + '"]').click();
+  panels.forEach(panel => panel.rerender());
+</script>
+</body>
+</html>

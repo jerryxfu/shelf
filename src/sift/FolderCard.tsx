@@ -70,7 +70,7 @@ export default function FolderCard({card, place, first, last, held, opened, onCh
                         first "/" or "~" on the left. */}
                     <span className="folder_path" title={card.path}>&lrm;{card.path}</span>
                 </span>
-                <Choice small options={KINDS} value={card.inside} title="What Sift files into"
+                <Choice small options={KINDS} value={card.inside} title="What Sift moves files into"
                         onChange={(inside) => onChange({...card, inside})}/>
                 <span className="folder_tools">
                     <button className="panel_button" onClick={() => onMove(-1)} disabled={first}
@@ -82,8 +82,8 @@ export default function FolderCard({card, place, first, last, held, opened, onCh
                         <ChevronDown size={14} aria-hidden/>
                     </button>
                     <button className="panel_button" onClick={onRemove}
-                            aria-label={`Take ${card.ownName} off the list`}
-                            title="Take it off the list (the folder itself stays)">
+                            aria-label={`Remove ${card.ownName} from the list`}
+                            title="Remove from the list (the folder itself stays)">
                         <X size={14} aria-hidden/>
                     </button>
                 </span>

@@ -13,6 +13,16 @@ minutes. Tick what works, and write a few words next to anything that does not o
 5. Windows shows a blue "Windows protected your PC" box, because the app is not signed. Click **More info**, then
    **Run anyway**.
 
+## What to tell a friend
+
+Shelf has no Windows certificate, and will not get one. So Windows stops the installer once, with a blue box
+that says "Windows protected your PC". Two clicks get past it:
+
+1. **More info**, the small link under the text.
+2. **Run anyway**, the button that then appears.
+
+The browser may also say the file is not commonly downloaded. Choose **Keep**.
+
 ## Starting
 
 - [ ] `shelf.exe` starts with no error box and no black console window.

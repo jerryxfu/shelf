@@ -1,8 +1,8 @@
 // The small pieces the settings pages share.
 
-import type {ReactNode} from "react";
+import {type ReactNode, useState} from "react";
 
-import {showStorage} from "./api.ts";
+import {clearStored, readStorage, SETTINGS_FILE, showStorage} from "./api.ts";
 import {fileManager} from "../platform.ts";
 
 type SwitchProps = {
@@ -60,9 +60,19 @@ export function Title({children}: {children: string}) {
 
 /**
  * What is wrong with the settings file, when it cannot be read. It takes the place of what the page would set:
- * nothing can be changed until the file is fixed by hand, and the button shows where the file is.
+ * nothing can be changed until the file is fixed by hand, or the settings are reset. One button shows where the file
+ * is. The other resets, as the one on the Storage page does, after a red line that says what that means.
  */
-export function Problem({text}: {text: string}) {
+export function Problem({text, onReset}: {text: string; onReset(): void}) {
+    // What a reset does, once Reset settings… was clicked.
+    const [warning, setWarning] = useState<string>();
+
+    const ask = () => {
+        readStorage().then((storage) => {
+            setWarning(storage.files.find((file) => file.file === SETTINGS_FILE)?.warning ?? undefined);
+        }, console.error);
+    };
+
     return (
         <div className="set_card set_problem">
             <div className="set_line set_line--note set_line--warn">
@@ -72,7 +82,18 @@ export function Problem({text}: {text: string}) {
                 <button className="set_btn set_btn--plain" onClick={() => showStorage().catch(console.error)}>
                     Show in {fileManager}
                 </button>
+                <button className="set_btn" onClick={ask}>Reset settings…</button>
             </div>
+            {warning && (
+                <div className="set_line set_line--note set_line--danger">
+                    <span className="set_text">{warning}</span>
+                    <button className="set_btn set_btn--plain" onClick={() => setWarning(undefined)}>Cancel</button>
+                    <button className="set_btn set_btn--danger"
+                            onClick={() => clearStored(SETTINGS_FILE).then(onReset, console.error)}>
+                        Reset
+                    </button>
+                </div>
+            )}
         </div>
     );
 }

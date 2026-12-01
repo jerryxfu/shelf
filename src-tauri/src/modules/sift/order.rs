@@ -4,19 +4,24 @@
 //! the folders are offered, and says which of them the file names. Case and accents do not count, so `Physique` is
 //! found in `physique - labo 3.pdf`, and `Francais` in `Français_devoir.docx`.
 //!
-//! A folder's name can be found in three ways, from the surest to the weakest:
+//! A folder's name is found **whole** when it is in the file's name word for word, as `Physique` in
+//! `Physique - labo 3.pdf`. A capital inside a word starts a new word, so `PhysiqueLabo3.pdf` has it too.
 //!
-//! - **whole**: word for word, as `Physique` in `Physique - labo 3.pdf`;
-//! - **a short form**: a word of the file's name, of 4 letters or more, that starts the folder's name, as `phys` or
-//!   `chim`;
-//! - **letters in order**: a word of 3 letters or more whose letters are all in the folder's name, in the same order
-//!   and from the same first letter, as `physq` or `phy`.
+//! Short of that, one word of the file's name can stand for a folder named with one word. There are two signs:
 //!
-//! The first two count as the file naming the folder. The third only moves the folder towards the front. A folder
-//! name of 3 letters or fewer, such as `TOK`, is only ever found whole: `tokyo.pdf` does not name it.
+//! - **the same start**: the word and the name have the same first 4 letters, as `physics` and `Physique`;
+//! - **letters in order**: the word has 3 letters or more, all of them in the name, in the same order and from the
+//!   same first letter, as `phy` or `chm`.
+//!
+//! With both signs the file names the folder: `phys`, `physq`. With one, the folder only moves towards the front.
+//! Apart from the signs, **one slip** in a name of 6 letters or more still names the folder: a letter missing, one
+//! too many, a wrong one, or two swapped, as `phsyique` or `physiques`.
+//!
+//! Nothing here is about one language or one kind of folder. A folder name of 4 letters or fewer, such as `TOK`, is
+//! only ever named whole, because no shorter word can show both signs: `tokyo.pdf` does not name it.
 //!
 //! A folder can also have keywords. One of them found whole in the file's name names the folder, as its own name
-//! would. A keyword is never looked for by a short form.
+//! would. A keyword is never looked for in a looser way.
 
 use std::path::PathBuf;
 
@@ -25,7 +30,7 @@ use serde::Serialize;
 use super::folders::Folder;
 
 /// A folder offered for a file.
-#[derive(Debug, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Choice {
     /// The name on the folder's button.
     pub name: String,
@@ -34,27 +39,57 @@ pub struct Choice {
     /// The folder's place in the list of all the folders, from 0. Its colour goes by it, so a folder keeps its
     /// colour from file to file.
     pub place: usize,
-    /// Whether the file's name names the folder: whole, by a short form, or by a keyword.
+    /// Whether the file's name names the folder: whole, by a word that stands for it, or by a keyword.
     pub named: bool,
+    /// Whether it names it whole, or by a keyword: the surest way. Not sent to the page (`skip`), which has no use
+    /// for it.
+    #[serde(skip)]
+    pub whole: bool,
+    /// What a model said, when it guessed this folder for the file. Left out of what the page gets when it did not.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<Said>,
+}
+
+/// What a model said about the folder it guessed.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Said {
+    /// Whether it said that the clues plainly point to the folder.
+    pub sure: bool,
+    /// Why, in a few words.
+    pub reason: String,
 }
 
 /// How well a folder's name is found in a file's name. `Ord` puts them in the order written here, weakest first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Found {
     Nothing,
-    LettersInOrder,
-    ShortForm,
+    /// One sign: enough to offer the folder first, not to say that the file names it.
+    Near,
+    /// Both signs, or one slip: the file names the folder.
+    StoodFor,
     Whole,
 }
+
+/// How many first letters a word and a folder's name must share for "the same start".
+const START: usize = 4;
+/// The fewest letters of a word that counts for "letters in order".
+const IN_ORDER_FROM: usize = 3;
+/// The fewest letters of a folder's name in which one slip is forgiven.
+const SLIP_FROM: usize = 6;
 
 /// The folders in the order to offer them for the file called `file_name`: the best found first. Folders found
 /// equally well keep the order given.
 pub fn choices(folders: &[Folder], file_name: &str) -> Vec<Choice> {
-    let file = words(file_name);
+    // Read twice: as written, and with each capital inside a word starting a new one. `ToK` is one word in the
+    // first reading, `PhysiqueLabo` two in the second.
+    let readings = [words(file_name), words(&split_at_capitals(file_name))];
     let mut found: Vec<(Found, usize, &Folder)> = folders
         .iter()
         .enumerate()
-        .map(|(place, folder)| (find_folder(&file, folder), place, folder))
+        .map(|(place, folder)| {
+            let best = readings.iter().map(|file| find_folder(file, folder)).max();
+            (best.unwrap_or(Found::Nothing), place, folder)
+        })
         .collect();
     // This sort keeps the order of the ones that compare equal. `Reverse` puts the best first.
     found.sort_by_key(|(found, ..)| std::cmp::Reverse(*found));
@@ -64,7 +99,9 @@ pub fn choices(folders: &[Folder], file_name: &str) -> Vec<Choice> {
             name: folder.name.clone(),
             path: folder.path.clone(),
             place,
-            named: found >= Found::ShortForm,
+            named: found >= Found::StoodFor,
+            whole: found == Found::Whole,
+            model: None,
         })
         .collect()
 }
@@ -92,22 +129,40 @@ fn find(file: &[String], folder: &[String]) -> Found {
         .unwrap_or(Found::Nothing)
 }
 
-/// Whether one word of a file's name stands for a folder's name without being all of it.
+/// How well one word of a file's name stands for a folder's name that it is not.
 fn find_in_word(word: &str, folder: &str) -> Found {
-    let letters = word.chars().count();
-    if letters >= folder.chars().count() || !word.chars().all(char::is_alphabetic) {
+    let word: Vec<char> = word.chars().collect();
+    let folder: Vec<char> = folder.chars().collect();
+    // Every looser way needs a word made of letters, with the right first letter.
+    if word.first() != folder.first() || !word.iter().all(|letter| letter.is_alphabetic()) {
         return Found::Nothing;
     }
-    if letters >= 4 && folder.starts_with(word) {
-        return Found::ShortForm;
-    }
+
+    let same_start = word.iter().zip(&folder).take_while(|(a, b)| a == b).count() >= START;
     // `any` goes on from where it stopped, so each letter is looked for after the one before it.
-    let mut rest = folder.chars();
-    let in_order = word.chars().all(|letter| rest.any(|other| other == letter));
-    if letters >= 3 && in_order && word.chars().next() == folder.chars().next() {
-        Found::LettersInOrder
+    let mut rest = folder.iter();
+    let in_order = word.len() >= IN_ORDER_FROM && word.iter().all(|letter| rest.any(|other| other == letter));
+
+    if (same_start && in_order) || (folder.len() >= SLIP_FROM && one_slip(&word, &folder)) {
+        Found::StoodFor
+    } else if same_start || in_order {
+        Found::Near
     } else {
         Found::Nothing
+    }
+}
+
+/// Whether two words are one slip apart: a letter missing, one too many, a wrong one, or two next to each other
+/// swapped.
+fn one_slip(a: &[char], b: &[char]) -> bool {
+    // What is left of each once the start and the end they share are taken off.
+    let start = a.iter().zip(b).take_while(|(x, y)| x == y).count();
+    let (a, b) = (&a[start..], &b[start..]);
+    let end = a.iter().rev().zip(b.iter().rev()).take_while(|(x, y)| x == y).count();
+    match (&a[..a.len() - end], &b[..b.len() - end]) {
+        ([], [_]) | ([_], []) | ([_], [_]) => true,
+        ([first, second], [third, fourth]) => first == fourth && second == third,
+        _ => false,
     }
 }
 
@@ -140,6 +195,23 @@ fn words(name: &str) -> Vec<String> {
         words.push(word);
     }
     words
+}
+
+/// The name with a space before each capital that follows a small letter: `PhysiqueLabo` gives `Physique Labo`.
+fn split_at_capitals(name: &str) -> String {
+    let mut split = String::with_capacity(name.len() + 4);
+    let mut after_small = false;
+    for c in name.chars() {
+        if after_small && c.is_uppercase() {
+            split.push(' ');
+        }
+        // An accent stored as a mark of its own belongs to the letter before it.
+        if !matches!(c, '\u{0300}'..='\u{036f}') {
+            after_small = c.is_lowercase();
+        }
+        split.push(c);
+    }
+    split
 }
 
 /// A name in small letters without accents, to compare and to sort: `Éthique` gives `ethique`.
@@ -268,17 +340,53 @@ mod tests {
     }
 
     #[test]
-    fn a_short_form_names_the_folder_and_letters_in_order_only_move_it_up() {
+    fn a_word_with_both_signs_names_the_folder_and_one_sign_only_moves_it_up() {
         let folders = folders(&["Chimie", "English", "Physique", "TOK"]);
 
+        // The same first 4 letters, and every letter in the name in order.
         assert_eq!(named(&folders, "phys_labo3.pdf"), ["Physique"]);
-        assert_eq!(named(&folders, "chim-devoir.pdf"), ["Chimie"]);
-        // Too loose to say that the file names the folder, but enough to offer it first.
-        let offered = offered(&folders, "physq notes.pdf");
-        assert_eq!(offered[0], ("Physique".to_owned(), false));
-        assert_eq!(offered[1], ("Chimie".to_owned(), false));
-        // A whole word beats a short form.
-        assert_eq!(named(&folders, "chim et physique.pdf"), ["Physique", "Chimie"]);
+        assert_eq!(named(&folders, "physq notes.pdf"), ["Physique"]);
+        assert_eq!(named(&folders, "englsh hw.pdf"), ["English"]);
+        // One sign is too loose to say that the file names the folder, but enough to offer it first: the same
+        // start alone, then letters in order alone.
+        for file in ["physics notes.pdf", "phy tp.pdf"] {
+            let offered = offered(&folders, file);
+            assert_eq!(offered[0], ("Physique".to_owned(), false), "{file}");
+            assert_eq!(offered[1], ("Chimie".to_owned(), false), "{file}");
+        }
+        assert_eq!(named(&folders, "chimney.pdf"), [] as [&str; 0]);
+        // A whole word beats a word that stands for one, and a choice says which it was.
+        let both = choices(&folders, "chim et physique.pdf");
+        assert_eq!((both[0].name.as_str(), both[0].whole), ("Physique", true));
+        assert_eq!(
+            (both[1].name.as_str(), both[1].named, both[1].whole),
+            ("Chimie", true, false)
+        );
+    }
+
+    #[test]
+    fn one_slip_in_a_name_of_six_letters_or_more_still_names_the_folder() {
+        let folders = folders(&["Chimie", "Français", "Maths", "Physique"]);
+
+        // Two letters swapped, one too many, one missing, a wrong one.
+        assert_eq!(named(&folders, "phsyique labo.pdf"), ["Physique"]);
+        assert_eq!(named(&folders, "francaise_dictee.docx"), ["Français"]);
+        assert_eq!(named(&folders, "chmie.pdf"), ["Chimie"]);
+        assert_eq!(named(&folders, "phisique.pdf"), ["Physique"]);
+        // Not two slips, not on the first letter, and not in a short name.
+        assert_eq!(named(&folders, "phisiqe.pdf"), [] as [&str; 0]);
+        assert_eq!(named(&folders, "thimie.pdf"), [] as [&str; 0]);
+        assert_eq!(named(&folders, "mats.pdf"), [] as [&str; 0]);
+    }
+
+    #[test]
+    fn a_capital_inside_a_word_starts_a_new_word() {
+        let folders = folders(&["Mise en forme", "Physique", "TOK"]);
+
+        assert_eq!(named(&folders, "PhysiqueLabo3.pdf"), ["Physique"]);
+        assert_eq!(named(&folders, "MiseEnForme_tp2.docx"), ["Mise en forme"]);
+        // The name as written still counts.
+        assert_eq!(named(&folders, "ToK-essay.docx"), ["TOK"]);
     }
 
     #[test]

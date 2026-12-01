@@ -4,11 +4,12 @@ A desktop assistant for macOS and Windows, built from modules. It runs in the ba
 where they belong, and gives you a place to hold files before you do something with them. A local AI
 model is one of its modules, so nothing you sort ever leaves the machine.
 
-> **Status (29 Nov 2026).** On macOS: a tray icon, a floating panel with two tabs (Shelf and
+> **Status (30 Nov 2026).** On macOS: a tray icon, a floating panel with two tabs (Shelf and
 > Sift), and a settings window. Sift lists the downloads and files one with a click, with Undo.
 > It notices a file the moment it arrives: the menu bar icon gets a dot, and a notification
-> offers to file it when its name names a folder. It is small and light: a 3.7 MB app, 15 MB of
-> memory when idle. On Windows it builds but has never been run. Next for Sift: the AI module.
+> offers to file it when it has a guess. The guess comes from the file's name, or from a local
+> model when the name says nothing: the AI module, in its first version. It is small and light:
+> a 3.7 MB app, 15 MB of memory when idle. On Windows it builds but has never been run.
 > How it is built, tested and measured is in [docs/prototype-notes.md](docs/prototype-notes.md).
 
 ## Why
@@ -38,7 +39,7 @@ model is one of its modules, so nothing you sort ever leaves the machine.
 | **Sift**     | Sorts new files (Downloads first, then Desktop screenshots) into folders      | Half done |
 | **Shelf**    | A drop spot that holds files until you act on them                           | Prototype |
 | **Expedite** | Sends what is on the shelf as an [Expedite](https://jerryxf.net/expedite) drop | Planned   |
-| **AI**       | Gives the other modules a local model to ask. The model can be swapped        | Planned   |
+| **AI**       | Gives the other modules a local model to ask. The model can be swapped        | First version |
 | **Pin**      | Keeps a chosen window on top of the others. Windows only                      | Planned   |
 
 - **Modules are built into the app,** not loaded from outside. Each one lives in its own folder,
@@ -46,29 +47,38 @@ model is one of its modules, so nothing you sort ever leaves the machine.
 - **Each module can be switched on or off** in the settings. A module that is off starts nothing.
 - **A module is hidden on a system it does not support.** macOS gives apps no supported way to keep
   another app's window on top, so Pin is hidden there.
-- **AI is optional.** Without a model, Sift still files with one click.
+- **AI is optional.** Without a model, Sift still files with one click. The model runs in an
+  app of its own, such as LM Studio or Ollama: Shelf does not carry one, which would add
+  gigabytes to a 3.7 MB app.
 
 ### Sift
 
-The plan:
+How it works:
 
 - **Trigger:** a new file appears in the watched folder. Half-finished downloads are skipped.
-- **Clues:** file name, type, the first page or so of text, and the URL it was downloaded from.
-- **Decision:** the model gets the clues and the folder list, and returns a folder, an optional
-  new name, a confidence and a one-line reason.
-- **Action:** high confidence moves the file and shows a notification with Undo. Low confidence asks.
-- **Starts in suggest-only mode.** Auto-move is switched on once it has earned trust.
+- **The name first.** A folder the file's name names is the guess. That is instant and free,
+  and such a file never reaches a model.
+- **Then the model,** when the name gives no guess and the AI module is on. Only for new files,
+  once per file, 10 files at a time.
+- **Clues:** the file's name, kind and size, the address it was downloaded from, and the first
+  1,500 letters of a plain text file. Not yet: the text of a PDF or a Word file.
+- **Decision:** the model gets the clues and the numbered list of folders, with their keywords.
+  It answers with a folder's number, or 0 for none, "sure" or "not sure", and a few words of
+  reason. A number, so it cannot name a folder that is not on the list.
+- **Action:** Sift suggests. A switch in the settings, off at first, has it move a file with a
+  sure guess by itself. A notification then says where the file went, with Undo.
 - **Without a model, Sift reads names only.** It offers every folder, with the ones the file's
-  name names first. This is what is built today.
+  name names first.
 
 Rules Sift follows:
 
 - **Never deletes, never overwrites.** It only moves and renames.
 - **Renames only when it clearly helps,** and the original name always stays in the new name.
+  Today the one case is "Keep both".
 - **Files only into the folders on its list.** The page cannot name any other folder.
 - **Handles French and English** file names and contents.
 
-The Sift tab, as built. Its six mock-ups are in [docs/sift](docs/sift/README.md):
+The Sift tab, as built. Its seven mock-ups are in [docs/sift](docs/sift/README.md):
 
 - **Two tabs in the panel's header,** Shelf and Sift, with the number of new files next to Sift.
   The panel is 320 by 460. With one of the two modules off, there are no tabs.
@@ -78,6 +88,11 @@ The Sift tab, as built. Its six mock-ups are in [docs/sift](docs/sift/README.md)
   button at its end, such as "+2", unfolds the rest.
 - **Each folder has a colour,** given by its place in the list. There are eight, then they start
   again. A folder the file names is tinted and ringed in its colour.
+- **A folder the model guessed has a sparkle in place of its dot,** and comes first. Sure: tinted
+  and ringed, as a named folder. Not sure: not tinted. The model's reason is the button's
+  tooltip. While the model is asked, a sparkle breathes after the file's time.
+- **The folders never change order under the pointer.** An answer that comes while the pointer
+  is over the card waits until it leaves.
 - **After a click on a folder** the card becomes one line: the name, the folder, Undo, and Show
   in Finder. The line lasts until the panel closes.
 - **Two steps to put a file aside,** and neither touches the file:
@@ -89,6 +104,9 @@ The Sift tab, as built. Its six mock-ups are in [docs/sift](docs/sift/README.md)
   strip is a button that pulls them all up over the panel. Hide all is there, with its Undo.
 - **When a move cannot be done** the card says why in one line, and nothing is renamed or
   replaced: a file of the same name is already there, the folder is on another disk, or it is gone.
+- **For a file of the same name, that line has a "Keep both" button.** The file then goes next
+  to the other one with a number in its name, as `lab (1).pdf`. Its line says the new name, and
+  Undo gives it its own name back.
 - **Files dropped on the panel go on the shelf,** whichever tab shows.
 
 The watcher, as built:
@@ -110,16 +128,23 @@ The watcher, as built:
 
 The notification, as built. On macOS only for now:
 
-- **Only when Sift has a guess:** the file's name names exactly one folder, whole, by a short
-  form or by a keyword. A file that names no folder, or two, gets the dot alone.
-- **It says** the file's name and "New in Downloads. Looks like Physique." It makes no sound.
+- **Only when Sift has a guess:** the file's name names exactly one folder. With two named, the
+  one named whole, or by a keyword, is the guess. Failing that, a folder the model is sure of.
+  A file with no guess, or one the model is not sure of, gets the dot alone.
+- **It says** the file's name and "New in Downloads. Looks like Physique." For a model's guess:
+  "Looks like Physique: kinematics is a physics topic." It makes no sound.
 - **Its button, "Move to Physique", files the file.** The button shows when the pointer is over
-  the notification. Then a second one says "Moved to Physique", with an Undo button.
+  the notification. Then a second one says "Moved to Physique", with an Undo button. The next
+  time the panel opens, the file has its line there too, with Undo, as if the panel had filed it.
 - **A click on the notification itself opens the panel on the Sift tab.** macOS brings Shelf to
   the front for such a click. A click on a button does not.
 - **A burst of files is one notification,** and only if one of them has a guess. With several,
   it is a summary with no button: "3 new files in Downloads. 2 look like Physique, 1 looks like
-  Chimie."
+  Chimie." The model's guesses come a moment later, in a notification of their own.
+- **Set to move files by itself,** Sift files a new file that has a guess, and the notification
+  says "Moved to Physique", with Undo. Several at once are a summary: "Moved 3 files. 2 to
+  Physique, 1 to Chimie." Never while the panel is open, and never when macOS does not let
+  Shelf post: a move nobody is told about would be a file that vanished.
 - **A file is announced once.** Never when Shelf starts, never while the panel is open, never
   for an older download or a file put aside, and not again when Undo puts it back.
 - **A notification about a file that is no longer new is taken away:** filed in the panel, put
@@ -149,17 +174,27 @@ the system's own look. For light: `dawn`, `blush`, `glacier`, `latte`. For dark:
 `burgundy`. Dawn and Dusk are Shelf's own. The others, the spinner and the Shimmer come from
 Jerry's site (jerrydev). Any loading animation Shelf gets later comes from there too.
 
-How a folder's name is found in a file's name. Case and accents never count:
+How a folder's name is found in a file's name. Case and accents never count, and a capital inside a
+word starts a new word (`PhysiqueLabo3.pdf`). There is no list of special cases, and nothing is
+about one language:
 
 - **Whole,** word for word: `Physique - labo 3.pdf` names Physique.
-- **A short form:** a word of 4 letters or more that starts the folder's name. `phys_labo3.pdf`
-  names Physique.
-- **Letters in order inside one word,** 3 or more, from the same first letter: `physq notes.pdf`.
-  This one only moves the folder to the front. The file does not count as naming it.
-- **A folder name of 3 letters or fewer,** such as TOK, is only found whole. `tokyo.pdf` does
-  not name it.
+- **A word can stand for the name.** There are two signs:
+  - **The same start:** the same first 4 letters, as `physics` and Physique.
+  - **Letters in order:** 3 letters or more, all in the name, in order, from the same first
+    letter, as `phy`.
+- **With both signs the file names the folder:** `phys_labo3.pdf`, `physq notes.pdf`.
+- **With one sign the folder only moves to the front.** `physics notes.pdf` does not name
+  Physique: letters cannot tell it from `chimney.pdf` and Chimie.
+- **One slip still names the folder,** when its name has 6 letters or more: a letter missing, one
+  too many, a wrong one, or two swapped. `phsyique labo.pdf` and `Physiques.pdf` name Physique.
+  The first letter must be right.
+- **A name of 4 letters or fewer,** such as TOK, is only named whole: no shorter word can show
+  both signs. `tokyo.pdf` does not name it.
+- **A name of several words** must be there whole, in order.
 - **A keyword,** when the folder has some: found whole, it names the folder as the folder's own
-  name would. Never by a short form: with the keyword `stage`, `backstage.pdf` names nothing.
+  name would. Never in a looser way: with the keyword `stage`, `backstage.pdf` names nothing. A
+  keyword is the way to say what letters cannot, such as `physics` for Physique.
 
 Where Sift files: a list of folders, so it is not only for school.
 
@@ -182,7 +217,7 @@ Its two mock-ups are in [docs/settings](docs/settings/README.md).
   typing. A panel that grows to hold them was considered and dropped: a settings window is what
   apps do on both systems, and the panel sits under the tray icon, with little room to grow.
 - **Two ways in:** "Settings…" in the tray menu (⌘, or Ctrl+,), and a gear in the panel's header.
-- **Three pages in a sidebar:** General, Sift, Storage. A later module gets a page of its own.
+- **Four pages in a sidebar:** General, Sift, AI, Storage. A later module gets a page of its own.
 - **No Save button.** A change is kept at once, and Sift takes it with no restart.
 - **The window wears the panel's theme.**
 - **General:** each module with a switch, and the themes as pictures to click. A switch counts
@@ -199,25 +234,39 @@ Its two mock-ups are in [docs/settings](docs/settings/README.md).
   - **A folder is added with the system's folder picker, or by dropping it on the list.** One
     the list has already is refused, in one orange line under the list. So is a file.
   - **The watched folder:** Downloads unless another is chosen or dropped on it.
-  - **Notifications:** one switch, "Tell me when Sift has a guess". On by default. If macOS
-    does not let Shelf send them, the page says so in orange.
+  - **Notifications:** one switch, "Notify me when a download has a guess". On by default. If
+    macOS does not let Shelf send them, the page says so in orange. Under it, "Move the
+    download when the guess is sure". Off by default.
   - **How long a hidden file stays hidden:** 1 month, 3 months, 6 months or never.
+- **AI:**
+  - **The server's address,** `http://localhost:1234` unless another is typed. Under it, in
+    green or in orange, whether it answers. Only plain `http://`: nothing leaves the machine.
+  - **The model,** from the list the server gives. "Automatic" is the model that is loaded, or
+    else the first on the list.
+  - **A switch for Sift,** and a "Try" button that asks about a made-up file and says the
+    answer and the time it took.
+  - **No server is not a problem to look at:** the page says it, and there is no orange dot.
 - **Storage:** each of Shelf's own files with its size. The action log and the list of files put
-  aside have a Clear button, which first says in red what clearing does.
+  aside have a Clear button, which first says in red what clearing does. The settings have a
+  Reset button: Shelf starts again with empty settings, and the file as it was is kept as
+  `settings-old.json`.
 - **Something to look at is said in orange,** and only here, never in the panel:
   - A folder that is not there, on its card. The same for the watched folder.
   - The action log or the list of files put aside, once it passes 1 MB, on its line in Storage.
   - The page's name in the sidebar and the gear in the panel get an orange dot.
   - Settings that cannot be read take the place of the page's controls, with a button that
-    shows the file. Nothing is written until the file is fixed.
+    shows the file and one that resets the settings. Nothing is written until the file is fixed
+    or the settings are reset.
 - **Every page reads its part again when the window comes to the front,** so a folder removed
   in Finder, or a file fixed by hand, shows without closing the window.
 
 The settings file, for the day it has to be read or fixed by hand:
 
 ```json
-"modules": { "shelf": true, "sift": true },
+"modules": { "ai": true, "shelf": true, "sift": true },
+"ai": { "model": "", "server": "http://localhost:1234", "sift": true },
 "sift": {
+  "auto_move": false,
   "folders": [
     { "inside": true, "path": "~/School/Autumn" },
     { "keywords": ["invoice", "receipt"], "name": "Taxes", "path": "~/Documents/Taxes 2026" }
@@ -237,7 +286,9 @@ The settings file, for the day it has to be read or fixed by hand:
   after it is new. One that was there before is an older download.
 - `hide_days`: 0 means for good.
 - `notify`: whether a notification says so when a new file has a guess.
-- A key Sift does not know is said as an error, so that a slip in a name is not ignored.
+- `auto_move`: whether a new file with a sure guess is moved without a click. Only with `notify`.
+- `ai`: the server's address, the model's name (empty means Automatic), and whether Sift asks.
+- A key a module does not know is said as an error, so that a slip in a name is not ignored.
 
 ### Shelf and Expedite
 
@@ -275,8 +326,9 @@ trigger  ->  gather context  ->  ask the AI module (optional)  ->  propose or ac
   is there too.
 - **Interface:** one floating panel, where the shelf and Sift each have a view, and the settings
   window. Both are the same web page: it draws one or the other.
-- **AI module:** talks to an OpenAI-compatible local server (LM Studio at `http://localhost:1234`).
-  Changing the model is a setting.
+- **AI module:** talks to an OpenAI-compatible local server (LM Studio at `http://localhost:1234`),
+  with Rust's standard library alone: no new library. Changing the model is a setting. What a
+  module asks is the module's own: the AI module only carries the question and the answer.
 - **Core logic has no UI code in it,** so the interface can change without rewriting the modules.
 
 ### Framework: Tauri 2
@@ -299,13 +351,17 @@ into and out of. Both rely on plugins (`tauri-plugin-drag` and, on macOS only, `
 It passed on macOS on 25 Nov 2026, by script and by hand, so the Swift fallback is not needed.
 
 - **To run it:** `pnpm install`, then `pnpm tauri dev`.
+- **For friends, on macOS:** `pnpm release:mac` makes a disk image that opens with no warning: signed with
+  a Developer ID certificate and notarized by Apple. Apple Silicon only. The plain build needs no certificate.
+  How it is set up: [docs/prototype-notes.md](docs/prototype-notes.md).
 - **Windows:** it builds on GitHub into an `.exe` and a 1.2 MB installer
-  (`.github/workflows/windows.yml`, started by hand). What to try there:
+  (`.github/workflows/windows.yml`, started by hand). It is not signed: Windows warns once, and two clicks
+  get past it. What to try there:
   [docs/windows-checklist.md](docs/windows-checklist.md).
 
 What comes next:
 
-1. The AI module, plugged into Sift.
+1. The text of a PDF as a clue for the model.
 2. The notification on Windows, once Shelf has run there.
 
 Testing on Windows can be done at any point.
@@ -314,13 +370,33 @@ Testing on Windows can be done at any point.
 
 Tested on a MacBook Pro M5 Pro with 64 GB, in LM Studio:
 
-- A small model (about 4B, around 3 GB) should be enough for sorting. Candidates: Gemma 4 E4B,
-  Qwen 3.5 4B. Both handle French.
+- **The everyday model for Sift is Gemma 4 E4B** (`google/gemma-4-e4b` in LM Studio, MLX 4-bit),
+  chosen on 1 Dec 2026. It takes 6.86 GB on disk and in memory, loads in 7 seconds, and answers
+  in half a second. It handles French. Qwen 3.5 4B was the other candidate, and was not tried.
 - Cap the reply length and ask for structured (JSON) output. Qwen3.8 27B spent 20 minutes "thinking"
   on one question without answering until a token cap was added.
 - **Turn thinking off for Sift.** It made a 3-second answer take a minute or more. LM Studio's chat
-  API has no thinking switch for the Qwen models tested. What worked: the raw `/v1/completions`
-  endpoint with a hand-written prompt that ends in an empty `<think></think>` block.
+  API has no thinking switch for the Qwen models tested. What worked first: the raw `/v1/completions`
+  endpoint with a hand-written prompt that ends in an empty `<think></think>` block. That prompt
+  only suits Qwen.
+- **What Shelf uses:** the chat endpoint, `/v1/chat/completions`, with the shape of the answer as a
+  JSON schema. The answer has to be the JSON from its first letter, which leaves no room to think.
+  It works with any model and any server that speaks this protocol. On LM Studio 0.4.28, Gemma 4
+  26B answers in 0.7 s and Qwen3.6 35B in under 2 s. Gemma 4 E4B thinks too when left to, and
+  the schema stops it as well. LM Studio puts a thinking model's answer under
+  `reasoning_content`: Shelf reads it there.
+- **The question's wording matters most for the small model.** Told only that "sure" means the
+  clues plainly point to a folder, Gemma 4 E4B said "not sure" to almost everything. With an
+  example of what sure is, and "most files belong in no folder", it got 13 of 14 made-up files
+  right. Its miss was a "not sure" guess for a scan with no clue. Qwen3.6 35B got 13 too: it was
+  sure that an essay draft goes in English. Gemma 4 26B got all 14.
+- **What did not switch Qwen's thinking off** on that endpoint: `reasoning_effort`,
+  `enable_thinking`, `/no_think`. LM Studio's own `/api/v1/chat` refuses `"reasoning": "off"` for
+  both models.
+- **A model is only in memory around the time it is asked.** LM Studio loads it at the first
+  question (half a minute for a large one) and unloads it 5 minutes after the last: Shelf asks for
+  that with `ttl`. With nothing loaded, a question that names no model is refused. Shelf then asks
+  the first model on the list by name.
 - Qwen3.6-35B-A3B runs at about 64 tokens per second, Qwen3.8 27B at about 9.5, with similar answers
   on the tasks tried. Qwen3.6-35B-A3B is the everyday model on the development Mac.
 
@@ -328,8 +404,8 @@ Tested on a MacBook Pro M5 Pro with 64 GB, in LM Studio:
 
 None of these blocks the first version of Sift.
 
-- **Which small model** Sift uses by default.
-- **Auto-move or ask first,** and the confidence needed for auto-move.
+- **Should auto-move be on by default?** Today it is a switch, off. The action log keeps what
+  the model said next to what was chosen, so its hits and misses can be counted first.
 - **How Expedite is included:** bundle the CLI, or write the upload again in Rust.
 - **A Trash button on each Sift card.** Wanted, and left for later. The card has room for it,
   next to Show in Finder. It would turn the rule "never deletes" into "never deletes for good",

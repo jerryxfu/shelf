@@ -208,7 +208,44 @@ html[data-platform="other"] .settings {
             color: var(--warn);
             white-space: normal;
         }
+
+        // Good news, as when the model server answers.
+        &.set_good {
+            color: var(--ok);
+            white-space: normal;
+        }
     }
+}
+
+// A field to type in, and a list to choose from, at the right end of a line.
+.set_field,
+.set_select {
+    flex: none;
+    height: 24px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 6px;
+    outline: none;
+    background: var(--fill);
+    box-shadow: inset 0 0 0 0.5px var(--line);
+    color: var(--text);
+    font: inherit;
+    font-size: 12px;
+
+    &:focus {
+        box-shadow: 0 0 0 2px var(--accent);
+    }
+}
+
+.set_field {
+    width: 200px;
+    cursor: text;
+    user-select: text;
+    -webkit-user-select: text;
+}
+
+.set_select {
+    max-width: 220px;
 }
 
 .set_size {

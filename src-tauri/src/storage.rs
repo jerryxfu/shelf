@@ -28,9 +28,11 @@ pub struct Stored {
     pub size: u64,
     /// What is in it, in a few words. May be empty.
     pub detail: String,
-    /// What clearing it does, for the person to read first. `None` for a file that is not cleared from the window.
+    /// What its button does, for the person to read first. `None` for a file with no button.
     pub warning: Option<String>,
-    /// Whether it has grown large enough to say so. Never for a file that is not cleared from the window.
+    /// The word on its button: "Clear", or "Reset" for the settings.
+    pub verb: &'static str,
+    /// Whether it has grown large enough to say so. Never for the settings.
     pub large: bool,
 }
 
@@ -62,7 +64,7 @@ pub fn log(log: &ActionLog, data: &Path) -> Stored {
     Stored {
         file: log::FILE,
         title: "Action log",
-        about: "Every move Shelf made. Undo needs it.",
+        about: "Every move Shelf made. Needed to undo.",
         size,
         large: is_large(size),
         detail: if moves == 1 {
@@ -71,22 +73,27 @@ pub fn log(log: &ActionLog, data: &Path) -> Stored {
             format!("{moves} moves")
         },
         warning: Some(if moves == 1 {
-            "The move in it can no longer be undone. The file stays where it is.".to_owned()
+            "The move in this log can no longer be undone. The file stays where it is.".to_owned()
         } else {
-            format!("The {moves} moves in it can no longer be undone. The files stay where they are.")
+            format!("The {moves} moves in this log can no longer be undone. The files stay where they are.")
         }),
+        verb: "Clear",
     }
 }
 
-/// The settings file. It is not cleared from the window: the window is how it is changed.
+/// The settings file. Its button resets the settings: the file is kept under another name.
 pub fn settings(data: &Path) -> Stored {
     Stored {
         file: settings::FILE,
         title: "Settings",
-        about: "Everything this window sets.",
+        about: "App settings.",
         size: Stored::size_of(data, settings::FILE),
         detail: String::new(),
-        warning: None,
+        warning: Some(format!(
+            "Start again with empty settings. The settings as they are now are kept as {}.",
+            settings::OLD
+        )),
+        verb: "Reset",
         large: false,
     }
 }

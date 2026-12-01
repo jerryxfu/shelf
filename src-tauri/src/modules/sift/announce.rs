@@ -1,8 +1,10 @@
 //! What Sift says in a notification when new files arrive, and what it remembers of the notifications it posted.
 //!
-//! Sift only speaks up when it has a guess: the file's name names exactly one folder. Then one click on the
-//! notification's button files it. A file that names no folder, or two, gets no notification: the dot on the tray
-//! icon is enough, and Sift does not pick for the person.
+//! Sift only speaks up when it has a guess: the file's name names exactly one folder, or names exactly one of them
+//! whole, or a model is sure of a folder. Then one click on the notification's button files it. A file with no
+//! guess gets no notification: the dot on the tray icon is enough, and Sift does not pick for the person.
+//!
+//! When Sift is set to move such files by itself, the notification says where the file went, with Undo.
 //!
 //! Plain Rust: nothing here posts anything.
 
@@ -11,7 +13,7 @@ use std::{
     path::PathBuf,
 };
 
-use super::listing::Row;
+use super::{listing::Row, order::Choice};
 
 /// Where Sift thinks a file goes.
 #[derive(Debug, Clone, PartialEq)]
@@ -21,17 +23,39 @@ pub struct Guess {
     /// The folder's name, as on its button.
     pub folder: String,
     pub path: PathBuf,
+    /// Why, in a few words, when the guess is a model's. `None` when the file's name names the folder.
+    pub reason: Option<String>,
 }
 
-/// The guess for a file, when its name names exactly one folder: whole, by a short form or by a keyword.
+/// The guess for a file: the folder its name names, or else the folder a model is sure of.
 pub fn guess(row: &Row) -> Option<Guess> {
-    let mut named = row.choices.iter().filter(|choice| choice.named);
-    match (named.next(), named.next()) {
-        (Some(only), None) => Some(Guess {
-            file: row.name.clone(),
-            folder: only.name.clone(),
-            path: only.path.clone(),
-        }),
+    let (choice, reason) = match named(&row.choices) {
+        Some(choice) => (choice, None),
+        None => {
+            let sure = |choice: &&Choice| choice.model.as_ref().is_some_and(|said| said.sure);
+            let choice = row.choices.iter().find(sure)?;
+            (choice, choice.model.as_ref().map(|said| said.reason.clone()))
+        }
+    };
+    Some(Guess {
+        file: row.name.clone(),
+        folder: choice.name.clone(),
+        path: choice.path.clone(),
+        reason,
+    })
+}
+
+/// The folder a file's name names: the one folder it names whole, or by a keyword. With none named that surely,
+/// the one folder it names at all. Two folders named as surely as each other give none.
+pub fn named(choices: &[Choice]) -> Option<&Choice> {
+    let named = || choices.iter().filter(|choice| choice.named);
+    only(named().filter(|choice| choice.whole)).or_else(|| only(named()))
+}
+
+/// The folder, when there is exactly one.
+fn only<'a>(mut folders: impl Iterator<Item = &'a Choice>) -> Option<&'a Choice> {
+    match (folders.next(), folders.next()) {
+        (Some(only), None) => Some(only),
         _ => None,
     }
 }
@@ -68,7 +92,10 @@ pub fn words(news: &News, watched: &str) -> (String, String) {
     match news {
         News::One(guess) => (
             guess.file.clone(),
-            format!("New in {watched}. Looks like {}.", guess.folder),
+            match &guess.reason {
+                Some(reason) => format!("Looks like {}: {reason}.", guess.folder),
+                None => format!("New in {watched}. Looks like {}.", guess.folder),
+            },
         ),
         News::Several(folders) => {
             let files: usize = folders.iter().map(|(_, files)| files).sum();
@@ -84,6 +111,42 @@ pub fn words(news: &News, watched: &str) -> (String, String) {
                 format!("{}.", parts.join(", ")),
             )
         }
+    }
+}
+
+/// The title and the text of the notification that says Sift moved files by itself. For one file, the title says
+/// where it went. For several, how many went to each folder, most first.
+pub fn moved_words(moved: &[Guess]) -> (String, String) {
+    if let [only] = moved {
+        let text = match &only.reason {
+            Some(reason) => format!("{}\n{}.", only.file, capital(reason)),
+            None => only.file.clone(),
+        };
+        return (format!("Moved to {}", only.folder), text);
+    }
+    let mut folders: Vec<(&str, usize)> = Vec::new();
+    for guess in moved {
+        match folders.iter_mut().find(|(folder, _)| *folder == guess.folder) {
+            Some((_, files)) => *files += 1,
+            None => folders.push((&guess.folder, 1)),
+        }
+    }
+    folders.sort_by_key(|(_, files)| std::cmp::Reverse(*files));
+    let mut parts: Vec<String> = (folders.iter().take(3))
+        .map(|(folder, files)| format!("{files} to {folder}"))
+        .collect();
+    if folders.len() > 3 {
+        parts.push("and more".to_owned());
+    }
+    (format!("Moved {} files", moved.len()), format!("{}.", parts.join(", ")))
+}
+
+/// A text with its first letter as a capital, to start a sentence.
+fn capital(text: &str) -> String {
+    let mut letters = text.chars();
+    match letters.next() {
+        Some(first) => first.to_uppercase().chain(letters).collect(),
+        None => String::new(),
     }
 }
 
@@ -154,8 +217,6 @@ impl Told {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::modules::sift::order::Choice;
-
     /// A new file, with the folders its name names first.
     fn row(name: &str, named: &[&str]) -> Row {
         let choice = |folder: &str, named: bool| Choice {
@@ -163,6 +224,8 @@ mod tests {
             path: PathBuf::from("/school").join(folder),
             place: 0,
             named,
+            whole: named,
+            model: None,
         };
         let mut choices: Vec<Choice> = named.iter().map(|folder| choice(folder, true)).collect();
         choices.push(choice("English", false));
@@ -172,6 +235,7 @@ mod tests {
             size: 7,
             arrived: 1000,
             choices,
+            asking: false,
         }
     }
 
@@ -182,8 +246,30 @@ mod tests {
         assert_eq!(one.path, PathBuf::from("/school/Physique"));
 
         assert_eq!(guess(&row("scan_0042.pdf", &[])), None);
-        // Two folders named: Sift does not pick.
-        assert_eq!(guess(&row("Physique Chimie exam.pdf", &["Physique", "Chimie"])), None);
+        // Two folders named whole: Sift does not pick.
+        let mut two = row("Physique Chimie exam.pdf", &["Physique", "Chimie"]);
+        assert_eq!(guess(&two), None);
+        // One of them named by a word that only stands for it: the whole one is the guess.
+        two.choices[1].whole = false;
+        assert_eq!(guess(&two).unwrap().folder, "Physique");
+    }
+
+    #[test]
+    fn a_folder_a_model_is_sure_of_is_a_guess_and_one_it_is_not_sure_of_is_not() {
+        let mut scan = row("scan_0042.pdf", &[]);
+        scan.choices[0].model = Some(crate::modules::sift::order::Said {
+            sure: false,
+            reason: "an essay, perhaps".to_owned(),
+        });
+        assert_eq!(guess(&scan), None);
+
+        scan.choices[0].model.as_mut().unwrap().sure = true;
+        let sure = guess(&scan).unwrap();
+        assert_eq!(sure.folder, "English");
+        assert_eq!(
+            words(&News::One(sure), "Downloads").1,
+            "Looks like English: an essay, perhaps."
+        );
     }
 
     #[test]

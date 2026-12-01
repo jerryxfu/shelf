@@ -29,6 +29,9 @@ use serde_json::Value;
 
 pub const FILE: &str = "settings.json";
 
+/// The name the settings file is kept under once the settings are reset.
+pub const OLD: &str = "settings-old.json";
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Settings {
     /// Which modules are on, by id. A `BTreeMap` keeps its keys in order, so the file lists the modules the same way
@@ -123,10 +126,33 @@ pub fn update(dir: &Path, change: impl FnOnce(&mut Settings) -> io::Result<()>) 
     settings.save(dir)
 }
 
+/// Resets the settings in `dir`: the file is kept under another name, [`OLD`], and Shelf goes on as with no file
+/// at all. It works on a file that cannot be read too. A file kept by an earlier reset is replaced.
+pub fn reset(dir: &Path) -> io::Result<()> {
+    match fs::rename(dir.join(FILE), dir.join(OLD)) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::scratch::Scratch;
+
+    #[test]
+    fn a_reset_keeps_the_file_under_another_name_even_one_that_cannot_be_read() {
+        let scratch = Scratch::new("settings-reset");
+        scratch.file(FILE, "{ not json");
+
+        reset(scratch.dir()).unwrap();
+
+        assert_eq!(load(scratch.dir()), Loaded::Missing);
+        assert_eq!(fs::read_to_string(scratch.dir().join(OLD)).unwrap(), "{ not json");
+        // With no file there is nothing to reset, and the file kept stays.
+        reset(scratch.dir()).unwrap();
+        assert!(scratch.dir().join(OLD).exists());
+    }
 
     #[test]
     fn with_no_file_nothing_is_found_and_every_module_is_on() {

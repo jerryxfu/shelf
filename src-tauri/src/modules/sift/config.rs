@@ -7,6 +7,7 @@
 //!     { "inside": true, "path": "~/School/Autumn" },
 //!     { "keywords": ["invoice", "receipt"], "name": "Taxes", "path": "~/Documents/Taxes 2026" }
 //!   ],
+//!   "auto_move": false,
 //!   "hide_days": 180,
 //!   "notify": true,
 //!   "since": "2026-11-26T23:50:12Z",
@@ -46,6 +47,9 @@ pub struct Config {
     pub hide_days: u32,
     /// Whether a notification says so when a new file has a guess.
     pub notify: bool,
+    /// Whether Sift moves a new file by itself when its guess is sure. Off until the person switches it on. It only
+    /// counts with `notify`: a notification says where the file went, with Undo.
+    pub auto_move: bool,
 }
 
 /// One line of the list of folders: a folder to file into, or a folder whose folders are all filed into.
@@ -82,6 +86,7 @@ impl Default for Config {
             since: String::new(),
             hide_days: 180,
             notify: true,
+            auto_move: false,
         }
     }
 }
@@ -97,6 +102,8 @@ pub struct Places {
     pub hide_for: Option<Duration>,
     /// Whether a notification says so when a new file has a guess.
     pub notify: bool,
+    /// Whether a new file with a sure guess is moved without a click.
+    pub auto_move: bool,
 }
 
 /// One line of the list of folders, with its path written out.
@@ -186,6 +193,7 @@ impl Config {
             since,
             hide_for: (self.hide_days > 0).then(|| Duration::from_secs(u64::from(self.hide_days) * 24 * 60 * 60)),
             notify: self.notify,
+            auto_move: self.auto_move,
         }
     }
 }

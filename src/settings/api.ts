@@ -8,7 +8,7 @@ import {listen} from "@tauri-apps/api/event";
 import type {Theme} from "../panel/api.ts";
 
 /** The pages of the settings window, by id. A module's page has the module's id. */
-export type PageId = "general" | "sift" | "storage";
+export type PageId = "general" | "sift" | "ai" | "storage";
 
 /** Opens the settings window, or brings it to the front. Without a page, it shows the one that showed last. */
 export const openSettings = (page?: PageId) => invoke<void>("settings_open", {page});
@@ -64,8 +64,10 @@ export type StoredFile = {
     size: number;
     /** What is in it, in a few words. May be empty. */
     detail: string;
-    /** What clearing it does. `null` for a file that is not cleared from here. */
+    /** What its button does. `null` for a file with no button. */
     warning: string | null;
+    /** The word on its button: "Clear", or "Reset" for the settings. */
+    verb: string;
     /** Whether it has grown large enough to say so, in orange. */
     large: boolean;
 };
@@ -78,6 +80,13 @@ export type Storage = {
 
 export const readStorage = () => invoke<Storage>("storage_files");
 
+/** The settings file's name among Shelf's own files. Clearing it resets the settings. */
+export const SETTINGS_FILE = "settings.json";
+
+/**
+ * Clears one of Shelf's own files. For the settings file it resets the settings, and the file is kept under another
+ * name.
+ */
 export const clearStored = (file: string) => inTurn(() => invoke<Storage>("storage_clear", {file}));
 
 /** Shows Shelf's own files in Finder or Explorer, with settings.json selected. */

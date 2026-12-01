@@ -14,20 +14,30 @@ use std::{
     collections::HashMap,
     io,
     path::{Component, Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use serde::Serialize;
 
 use super::{
+    announce,
     aside::Aside,
     config::Places,
-    filing,
+    filing::{self, By},
     folders::{self, Folder},
+    guess::Guessed,
     order::{self, Choice},
     waiting::{self, Waiting},
 };
-use crate::log::{self, ActionLog};
+use crate::{
+    log::{self, ActionLog},
+    modules::ai::Model,
+};
+
+/// How many files a model is asked about in one go. The others wait for a later look.
+const ASK_AT_ONCE: usize = 10;
+/// How long Sift waits before it asks again about a file the model gave no answer for.
+const ASK_AGAIN: Duration = Duration::from_secs(60);
 
 /// Sift while it runs: where it looks, where it files, and what was put aside.
 pub struct Sift {
@@ -38,6 +48,44 @@ pub struct Sift {
     /// When each file Sift filed had arrived, by the id of the move in the action log. Undo gives the file that
     /// moment back. Kept until Shelf quits: an Undo only exists while the panel that filed the file is open.
     filed: HashMap<u64, SystemTime>,
+    /// The moves made away from the panel, as from a notification, that the panel has not shown yet.
+    unseen: Vec<Filed>,
+    /// What a model was asked about the new files, by file. Kept until Shelf quits, or until the file is no longer
+    /// new: a file is asked about once.
+    asked: HashMap<Key, Asked>,
+}
+
+/// A file as Sift tells files apart: by its name and the moment it arrived, in milliseconds since 1970. A later
+/// download of the same name is another file.
+pub type Key = (String, u64);
+
+/// Where a question to a model about a file stands.
+#[derive(Debug, PartialEq)]
+enum Asked {
+    /// The answer is on its way.
+    Asking,
+    /// The model answered: a folder, or none.
+    Answered(Option<Guessed>),
+    /// No answer came from this model at this moment. Sift asks again later, or at once when the settings name
+    /// another model.
+    Failed(Model, SystemTime),
+}
+
+/// The files to ask a model about, with the folders it can pick from.
+#[derive(Debug)]
+pub struct ToAsk {
+    pub files: Vec<AskAbout>,
+    pub folders: Vec<Folder>,
+}
+
+/// One file to ask a model about.
+#[derive(Debug)]
+pub struct AskAbout {
+    pub key: Key,
+    pub path: PathBuf,
+    pub name: String,
+    /// In bytes.
+    pub size: u64,
 }
 
 /// What the view shows. `tag` writes which of the two it is in the JSON, as `"state": "ready"` or
@@ -72,8 +120,51 @@ pub struct Row {
     pub size: u64,
     /// When it arrived, in milliseconds since 1970. The page uses it to keep a filed row at its place.
     pub arrived: u64,
-    /// Every folder to file into, the ones named in the file's name first.
+    /// Every folder to file into, the ones named in the file's name first. When a model guessed one, that one is
+    /// the very first.
     pub choices: Vec<Choice>,
+    /// Whether a model is being asked where the file goes.
+    pub asking: bool,
+}
+
+impl Row {
+    pub fn key(&self) -> Key {
+        (self.name.clone(), self.arrived)
+    }
+}
+
+/// A file that was filed, as the view shows it on its line.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Filed {
+    /// The id of the move in the action log, which is what Undo needs.
+    pub action: u64,
+    pub name: String,
+    /// The name it has in the folder, when a number was added to keep it next to a file of the same name.
+    pub renamed: Option<String>,
+    /// The folder it went to.
+    pub folder: Choice,
+    /// When it had arrived, in milliseconds since 1970.
+    pub arrived: u64,
+}
+
+/// Why a file was not filed.
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Refused {
+    /// One plain line for the file's card.
+    pub message: String,
+    /// Whether a file of the same name is in the way. The card then offers to keep both.
+    pub in_the_way: bool,
+}
+
+/// Any other reason is only its line. `From` is what lets `?` turn a plain line into a `Refused`.
+impl From<String> for Refused {
+    fn from(message: String) -> Self {
+        Self {
+            message,
+            in_the_way: false,
+        }
+    }
 }
 
 /// A hidden file. It is one line in the view, with no folders to offer.
@@ -123,6 +214,8 @@ impl Sift {
             settings_problem,
             aside,
             filed: HashMap::new(),
+            unseen: Vec::new(),
+            asked: HashMap::new(),
         }
     }
 
@@ -144,6 +237,57 @@ impl Sift {
     /// Whether a notification says so when a new file has a guess.
     pub fn notifies(&self) -> bool {
         self.places.notify
+    }
+
+    /// Whether a new file with a sure guess is moved without a click.
+    pub fn moves_by_itself(&self) -> bool {
+        self.places.auto_move
+    }
+
+    /// The new files to ask `model` about, out of `fresh`, the new files as the last look found them. They count
+    /// as being asked about from now on: `answered` must follow for each. `None` when there is nothing to ask.
+    ///
+    /// A file is asked about when its name gives no guess, once. One the model gave no answer for is asked about
+    /// again after a while, or at once with another model. At most a few at a time, newest first.
+    pub fn next_to_ask(&mut self, fresh: &[Row], model: &Model, now: SystemTime) -> Option<ToAsk> {
+        // A file that is no longer new is forgotten: put back later, it is asked about again.
+        (self.asked).retain(|key, asked| *asked == Asked::Asking || fresh.iter().any(|row| row.key() == *key));
+
+        let wanted = |row: &&Row| {
+            announce::named(&row.choices).is_none()
+                && match self.asked.get(&row.key()) {
+                    None => true,
+                    Some(Asked::Failed(with, at)) => {
+                        with != model || now.duration_since(*at).is_ok_and(|since| since >= ASK_AGAIN)
+                    }
+                    Some(_) => false,
+                }
+        };
+        let files: Vec<AskAbout> = (fresh.iter().filter(wanted).take(ASK_AT_ONCE))
+            .map(|row| AskAbout {
+                key: row.key(),
+                path: row.path.clone(),
+                name: row.name.clone(),
+                size: row.size,
+            })
+            .collect();
+        if files.is_empty() {
+            return None;
+        }
+        let folders = self.folders().ok()?;
+        for file in &files {
+            self.asked.insert(file.key.clone(), Asked::Asking);
+        }
+        Some(ToAsk { files, folders })
+    }
+
+    /// Keeps what `model` answered about a file: a folder, none, or, with `Err`, no answer at all.
+    pub fn answered(&mut self, key: Key, answer: Result<Option<Guessed>, ()>, model: &Model, now: SystemTime) {
+        let asked = match answer {
+            Ok(guessed) => Asked::Answered(guessed),
+            Err(()) => Asked::Failed(model.clone(), now),
+        };
+        self.asked.insert(key, asked);
     }
 
     /// Forgets every file put aside: they all show again. The settings window's Clear button.
@@ -171,34 +315,83 @@ impl Sift {
                     name: file.name,
                 });
             } else if self.is_older(&file) {
-                older.push(row(file, &folders));
+                older.push(self.row(file, &folders));
             } else {
-                fresh.push(row(file, &folders));
+                fresh.push(self.row(file, &folders));
             }
         }
         Listing::Ready { fresh, older, hidden }
     }
 
-    /// Files the waiting file called `name` into `folder`. Gives the id of the action in the log, which is what
-    /// Undo needs. The error is one plain line for the row.
+    /// Files the waiting file called `name` into `folder`, and gives what its filed line shows. With `keep_both`, a
+    /// file of the same name in the folder is not in the way: this one gets a number in its name.
     ///
     /// The page names the file by its name, never by a path: it is in the watched folder. The folder must be one of
     /// those the list gives now, whatever the page says.
-    pub fn file(&mut self, log: &mut ActionLog, name: &str, folder: &Path) -> Result<u64, String> {
+    pub fn file(&mut self, log: &mut ActionLog, name: &str, folder: &Path, keep_both: bool) -> Result<Filed, Refused> {
+        self.file_by(log, name, folder, keep_both, By::Person)
+    }
+
+    /// Files a file as `file` does. `by` says who decided, for the reason written in the log.
+    fn file_by(
+        &mut self,
+        log: &mut ActionLog,
+        name: &str,
+        folder: &Path,
+        keep_both: bool,
+        by: By,
+    ) -> Result<Filed, Refused> {
         let file = self.in_watched(name)?;
         let folders = self.folders().map_err(|stuck| stuck.message)?;
-        let Some(folder) = folders.iter().find(|offered| offered.path == folder) else {
+        let offered = order::choices(&folders, name);
+        let Some(choice) = offered.into_iter().find(|offered| offered.path == folder) else {
             let gone = folder.file_name().unwrap_or(folder.as_os_str()).to_string_lossy();
-            return Err(format!("{gone} is not one of Sift's folders. Nothing was moved."));
+            return Err(format!("{gone} is not in the list of folders.").into());
         };
 
         let arrived = waiting::arrived_at(&file);
-        let action =
-            filing::file_into(log, &file, &folder.path).map_err(|error| why_not_filed(&error, &folder.name))?;
+        // What a model said about this file goes in the log with the move, whichever folder was chosen.
+        let guessed = match self.asked.get(&(name.to_owned(), milliseconds(arrived))) {
+            Some(Asked::Answered(Some(guessed))) => Some(guessed),
+            _ => None,
+        };
+        let said = guessed.map(|guessed| filing::Said {
+            folder: &guessed.path,
+            reason: &guessed.reason,
+        });
+        let reason = filing::reason(by, &choice.path, said.as_ref());
+        let action = filing::file_into(log, &file, &choice.path, keep_both, &reason).map_err(|error| Refused {
+            message: why_not_filed(&error, &choice.name),
+            in_the_way: matches!(error, log::Error::InTheWay(_)),
+        })?;
         if let Some(arrived) = arrived {
             self.filed.insert(action.id, arrived);
         }
-        Ok(action.id)
+        let kept_as = action.to.file_name().map(|kept| kept.to_string_lossy().into_owned());
+        Ok(Filed {
+            action: action.id,
+            renamed: kept_as.filter(|kept| kept != name),
+            name: name.to_owned(),
+            folder: choice,
+            arrived: milliseconds(arrived),
+        })
+    }
+
+    /// Files a file as `file` does, when it is not the panel that asks: a notification's button, or Sift itself
+    /// when it moves a file on a sure guess. The panel has not seen the move, so it is kept for `take_unseen`. The
+    /// error is one plain line.
+    pub fn file_unseen(&mut self, log: &mut ActionLog, name: &str, folder: &Path, by: By) -> Result<u64, String> {
+        let filed = (self.file_by(log, name, folder, false, by)).map_err(|refused| refused.message)?;
+        let action = filed.action;
+        self.unseen.push(filed);
+        Ok(action)
+    }
+
+    /// The moves made away from the panel since this was last asked. They are handed over once: the panel gives
+    /// each its filed line, with Undo, until it closes.
+    pub fn take_unseen(&mut self) -> Vec<Filed> {
+        // `take` hands over the list and leaves an empty one in its place.
+        std::mem::take(&mut self.unseen)
     }
 
     /// Puts a filed file back, through the action log, with the moment it had arrived at: it takes its old place in
@@ -208,6 +401,8 @@ impl Sift {
         if let Some(arrived) = self.filed.remove(&action) {
             waiting::set_arrived(&undone.to, arrived);
         }
+        // Undone before the panel saw it: there is no line to show.
+        self.unseen.retain(|filed| filed.action != action);
         Ok(())
     }
 
@@ -285,6 +480,32 @@ impl Sift {
         was_there_before(file, self.places.since) || self.aside.contains(file)
     }
 
+    /// A file as the view shows it: with the folders offered for it, and what a model said about it.
+    fn row(&self, file: Waiting, folders: &[Folder]) -> Row {
+        let arrived = milliseconds(file.arrived);
+        let mut choices = order::choices(folders, &file.name);
+        let asked = self.asked.get(&(file.name.clone(), arrived));
+        if let Some(Asked::Answered(Some(guessed))) = asked
+            && let Some(place) = choices.iter().position(|choice| choice.path == guessed.path)
+        {
+            // The folder the model guessed comes first.
+            let mut choice = choices.remove(place);
+            choice.model = Some(order::Said {
+                sure: guessed.sure,
+                reason: guessed.reason.clone(),
+            });
+            choices.insert(0, choice);
+        }
+        Row {
+            choices,
+            arrived,
+            asking: asked == Some(&Asked::Asking),
+            path: file.path,
+            name: file.name,
+            size: file.size,
+        }
+    }
+
     /// The folders to file into, read from the disk now. Never empty.
     fn folders(&self) -> Result<Vec<Folder>, Stuck> {
         if let Some(problem) = &self.settings_problem {
@@ -292,7 +513,7 @@ impl Sift {
         }
         if self.places.folders.is_empty() {
             return Err(Stuck::in_settings(
-                "No folder to file into is set.",
+                "Sift has no folder to move files into.",
                 "Add one in Settings, under Sift.",
             ));
         }
@@ -308,12 +529,13 @@ impl Sift {
             .into_iter()
             .find_map(|(line, problem)| Some((&line.path, problem?)));
         Err(match problem {
-            Some((folder, error)) if error.kind() == io::ErrorKind::NotFound => {
-                Stuck::in_settings(format!("This folder is not there: {}", folder.display()), CHECK_FOLDERS)
-            }
+            Some((folder, error)) if error.kind() == io::ErrorKind::NotFound => Stuck::in_settings(
+                format!("Could not find the folder: {}", folder.display()),
+                CHECK_FOLDERS,
+            ),
             Some((folder, error)) => cannot_look(folder, &error),
             None => Stuck::elsewhere(
-                format!("{} has no folders yet.", self.places.folders[0].path.display()),
+                format!("{} has no folders in it.", self.places.folders[0].path.display()),
                 "Make a folder in it.",
             ),
         })
@@ -324,7 +546,7 @@ impl Sift {
         let folder = &self.places.watched;
         match error.kind() {
             io::ErrorKind::NotFound => Stuck::in_settings(
-                format!("The folder to watch is not there: {}", folder.display()),
+                format!("Could not find the watched folder: {}", folder.display()),
                 "Choose another in Settings, under Sift.",
             ),
             _ => cannot_look(folder, error),
@@ -339,7 +561,7 @@ fn cannot_look(folder: &Path, error: &io::Error) -> Stuck {
         // What macOS answers when the person said no to its question about a protected folder, such as Downloads
         // or a folder kept in the cloud.
         io::ErrorKind::PermissionDenied => Stuck::elsewhere(
-            format!("Shelf is not allowed to look in {folder}."),
+            format!("Shelf does not have permission to look in {folder}."),
             if cfg!(target_os = "macos") {
                 "Allow it in System Settings, under Privacy & Security, then Files and Folders."
             } else {
@@ -365,16 +587,6 @@ pub fn filed(log: &ActionLog, action: u64) -> Result<PathBuf, String> {
 /// Whether a file was there before Sift was switched on. A file with no known time counts as one that was.
 fn was_there_before(file: &Waiting, since: SystemTime) -> bool {
     file.arrived.is_none_or(|arrived| arrived < since)
-}
-
-fn row(file: Waiting, folders: &[Folder]) -> Row {
-    Row {
-        choices: order::choices(folders, &file.name),
-        arrived: milliseconds(file.arrived),
-        path: file.path,
-        name: file.name,
-        size: file.size,
-    }
 }
 
 /// A moment in milliseconds since 1970, as the page counts time. 0 when the system did not say.
@@ -407,12 +619,10 @@ fn why_not_filed(error: &log::Error, folder: &str) -> String {
 
 fn why_not_undone(error: &log::Error) -> String {
     match error {
-        log::Error::Missing(_) => "The file is no longer where Sift put it, so it cannot be moved back.".to_owned(),
-        log::Error::InTheWay(_) => {
-            "A file with this name is back where this one came from, so it stays where it is.".to_owned()
-        }
+        log::Error::Missing(_) => "Could not undo: the file is no longer where Sift put it.".to_owned(),
+        log::Error::InTheWay(_) => "Could not undo: a file with this name is already present.".to_owned(),
         log::Error::AlreadyUndone(_) => "This was already undone.".to_owned(),
-        other => format!("Shelf could not move it back: {other}"),
+        other => format!("Could not undo: {other}"),
     }
 }
 
@@ -473,6 +683,7 @@ mod tests {
                 since,
                 hide_for: Some(MONTH),
                 notify: true,
+                auto_move: false,
             };
             Sift::new(places, None, Aside::load(&self.scratch.dir().join("data")))
         }
@@ -588,6 +799,7 @@ mod tests {
                 size: 3,
                 arrived: 1000,
                 choices: order::choices(&[chimie], "chimie.pdf"),
+                asking: false,
             }],
             older: vec![],
             hidden: vec![Hidden {
@@ -601,7 +813,8 @@ mod tests {
             serde_json::to_string(&ready).unwrap(),
             "{\"state\":\"ready\",\
              \"fresh\":[{\"path\":\"/downloads/a.pdf\",\"name\":\"a.pdf\",\"size\":3,\"arrived\":1000,\
-             \"choices\":[{\"name\":\"Chimie\",\"path\":\"/school/Chimie\",\"place\":0,\"named\":true}]}],\
+             \"choices\":[{\"name\":\"Chimie\",\"path\":\"/school/Chimie\",\"place\":0,\"named\":true}],\
+             \"asking\":false}],\
              \"older\":[],\
              \"hidden\":[{\"name\":\"b.dmg\",\"arrived\":500}]}"
         );
@@ -618,9 +831,11 @@ mod tests {
         let mut sift = desk.sift(LONG_AGO);
         let arrived = waiting::arrived_at(&path);
 
-        let action = sift
-            .file(&mut desk.log, "scan_0042.pdf", &desk.term.join("English"))
+        let line = sift
+            .file(&mut desk.log, "scan_0042.pdf", &desk.term.join("English"), false)
             .unwrap();
+        let action = line.action;
+        assert_eq!(line.renamed, None);
 
         assert!(!path.exists());
         assert!(desk.term.join("English/scan_0042.pdf").exists());
@@ -649,25 +864,146 @@ mod tests {
     }
 
     #[test]
+    fn a_move_made_away_from_the_panel_is_handed_to_it_once() {
+        let mut desk = Desk::new("sift-file-unseen");
+        desk.download("scan_0042.pdf");
+        desk.download("lab.pdf");
+        let mut sift = desk.sift(LONG_AGO);
+
+        let english = desk.term.join("English");
+        let kept = (sift.file_unseen(&mut desk.log, "scan_0042.pdf", &english, By::Person)).unwrap();
+        let undone = (sift.file_unseen(&mut desk.log, "lab.pdf", &english, By::Person)).unwrap();
+        // Undone before the panel looked: no line for it.
+        sift.undo(&mut desk.log, undone).unwrap();
+        // A move the panel made itself is not one of them.
+        sift.undo(&mut desk.log, kept).unwrap();
+        let own = sift.file(&mut desk.log, "scan_0042.pdf", &english, false).unwrap();
+        sift.undo(&mut desk.log, own.action).unwrap();
+        let kept = (sift.file_unseen(&mut desk.log, "scan_0042.pdf", &english, By::Person)).unwrap();
+
+        let unseen = sift.take_unseen();
+        assert_eq!(unseen.len(), 1);
+        assert_eq!((unseen[0].action, unseen[0].name.as_str()), (kept, "scan_0042.pdf"));
+        assert_eq!(unseen[0].folder.path, english);
+        assert!(sift.take_unseen().is_empty());
+    }
+
+    fn model() -> Model {
+        Model {
+            server: "http://localhost:1234".to_owned(),
+            name: String::new(),
+        }
+    }
+
+    fn fresh(sift: &mut Sift) -> Vec<Row> {
+        match sift.list(now()) {
+            Listing::Ready { fresh, .. } => fresh,
+            Listing::Stuck(stuck) => panic!("nothing is listed: {stuck:?}"),
+        }
+    }
+
+    #[test]
+    fn a_model_is_asked_once_about_a_file_whose_name_gives_no_guess() {
+        let mut desk = Desk::new("sift-ask");
+        desk.download("Physique - labo 3.pdf");
+        desk.download("devoir 4.docx");
+        let mut sift = desk.sift(LONG_AGO);
+        let rows = fresh(&mut sift);
+
+        // The file that names Physique never reaches the model.
+        let ask = sift.next_to_ask(&rows, &model(), now()).unwrap();
+        let about: Vec<&str> = ask.files.iter().map(|file| file.name.as_str()).collect();
+        assert_eq!(about, ["devoir 4.docx"]);
+        assert_eq!(ask.folders.len(), 3);
+        let key = ask.files[0].key.clone();
+
+        // Meanwhile its card says so, and it is not asked about twice.
+        let rows = fresh(&mut sift);
+        assert!(rows.iter().find(|row| row.name == "devoir 4.docx").unwrap().asking);
+        assert!(sift.next_to_ask(&rows, &model(), now()).is_none());
+
+        // The folder the model guessed comes first, with what it said.
+        let guessed = Guessed {
+            path: desk.term.join("Physique"),
+            sure: true,
+            reason: "kinematics is a physics topic".to_owned(),
+        };
+        sift.answered(key, Ok(Some(guessed)), &model(), now());
+        let rows = fresh(&mut sift);
+        let row = rows.iter().find(|row| row.name == "devoir 4.docx").unwrap();
+        assert!(!row.asking);
+        assert_eq!(row.choices[0].name, "Physique");
+        assert!(!row.choices[0].named);
+        assert!(row.choices[0].model.as_ref().unwrap().sure);
+        assert!(row.choices[1..].iter().all(|choice| choice.model.is_none()));
+        assert!(sift.next_to_ask(&rows, &model(), now()).is_none());
+
+        // The log keeps what the model said, also when the person chose another folder.
+        sift.file(&mut desk.log, "devoir 4.docx", &desk.term.join("English"), false)
+            .unwrap();
+        assert_eq!(
+            desk.log.actions().unwrap()[0].reason,
+            "You chose English. The model said Physique: kinematics is a physics topic"
+        );
+    }
+
+    #[test]
+    fn a_file_the_model_gave_no_answer_for_is_asked_about_again_later_or_with_another_model() {
+        let desk = Desk::new("sift-ask-again");
+        desk.download("devoir 4.docx");
+        let mut sift = desk.sift(LONG_AGO);
+        let rows = fresh(&mut sift);
+        let start = now();
+
+        let ask = sift.next_to_ask(&rows, &model(), start).unwrap();
+        sift.answered(ask.files[0].key.clone(), Err(()), &model(), start);
+
+        assert!(
+            sift.next_to_ask(&rows, &model(), start + Duration::from_secs(59))
+                .is_none()
+        );
+        let other = Model {
+            name: "small-one".to_owned(),
+            ..model()
+        };
+        assert!(sift.next_to_ask(&rows, &other, start).is_some());
+        sift.answered(rows[0].key(), Err(()), &model(), start);
+        assert!(sift.next_to_ask(&rows, &model(), start + ASK_AGAIN).is_some());
+    }
+
+    #[test]
     fn a_file_of_the_same_name_in_the_folder_gives_one_plain_line_and_nothing_moves() {
         let mut desk = Desk::new("sift-file-in-the-way");
         let path = desk.download("lab.pdf");
         fs::write(desk.term.join("Chimie/lab.pdf"), "already there").unwrap();
 
-        let refused = desk
-            .sift(LONG_AGO)
-            .file(&mut desk.log, "lab.pdf", &desk.term.join("Chimie"));
+        let mut sift = desk.sift(LONG_AGO);
+        let refused = sift
+            .file(&mut desk.log, "lab.pdf", &desk.term.join("Chimie"), false)
+            .unwrap_err();
 
         assert_eq!(
-            refused.unwrap_err(),
+            refused.message,
             "Chimie already has a file with this name. Nothing was moved."
         );
-        assert_eq!(fs::read_to_string(path).unwrap(), "contents");
+        // The card offers to keep both.
+        assert!(refused.in_the_way);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "contents");
         assert_eq!(
             fs::read_to_string(desk.term.join("Chimie/lab.pdf")).unwrap(),
             "already there"
         );
         assert!(desk.log.actions().unwrap().is_empty());
+
+        // Kept next to it: its line says the name it has there.
+        let kept = sift
+            .file(&mut desk.log, "lab.pdf", &desk.term.join("Chimie"), true)
+            .unwrap();
+        assert_eq!(kept.renamed.as_deref(), Some("lab (1).pdf"));
+        assert_eq!(
+            fs::read_to_string(desk.term.join("Chimie/lab.pdf")).unwrap(),
+            "already there"
+        );
     }
 
     #[test]
@@ -678,12 +1014,9 @@ mod tests {
         // The folder was there when the row was drawn, and is removed before the click.
         fs::remove_dir(desk.term.join("Chimie")).unwrap();
 
-        let refused = sift.file(&mut desk.log, "lab.pdf", &desk.term.join("Chimie"));
+        let refused = sift.file(&mut desk.log, "lab.pdf", &desk.term.join("Chimie"), false);
 
-        assert_eq!(
-            refused.unwrap_err(),
-            "Chimie is not one of Sift's folders. Nothing was moved."
-        );
+        assert_eq!(refused.unwrap_err().message, "Chimie is not in the list of folders.");
         assert!(path.exists());
     }
 
@@ -693,9 +1026,9 @@ mod tests {
 
         let refused = desk
             .sift(LONG_AGO)
-            .file(&mut desk.log, "lab.pdf", &desk.term.join("Chimie"));
+            .file(&mut desk.log, "lab.pdf", &desk.term.join("Chimie"), false);
 
-        assert_eq!(refused.unwrap_err(), "This file is no longer there.");
+        assert_eq!(refused.unwrap_err().message, "This file is no longer there.");
     }
 
     #[test]
@@ -711,11 +1044,11 @@ mod tests {
         );
         assert_eq!(
             why_not_undone(&log::Error::Missing(PathBuf::from("/b/Chimie/lab.pdf"))),
-            "The file is no longer where Sift put it, so it cannot be moved back."
+            "Could not undo: the file is no longer where Sift put it."
         );
         assert_eq!(
             why_not_undone(&log::Error::InTheWay(PathBuf::from("/a/lab.pdf"))),
-            "A file with this name is back where this one came from, so it stays where it is."
+            "Could not undo: a file with this name is already present."
         );
     }
 
@@ -728,7 +1061,10 @@ mod tests {
 
         for name in ["../outside.txt", "/etc/hosts", "sub/lab.pdf", "lab.pdf/", "..", ""] {
             assert!(sift.in_watched(name).is_err(), "{name:?} was let through");
-            assert!(sift.file(&mut desk.log, name, &desk.term.join("Chimie")).is_err());
+            assert!(
+                sift.file(&mut desk.log, name, &desk.term.join("Chimie"), false)
+                    .is_err()
+            );
         }
         // A folder that is there, but that the list does not give: next to the one it names, that one itself, a
         // way around to a folder it does give, a name with no path, and nothing.
@@ -740,7 +1076,10 @@ mod tests {
             PathBuf::from("Chimie"),
             PathBuf::new(),
         ] {
-            assert!(sift.file(&mut desk.log, "lab.pdf", &folder).is_err(), "{folder:?}");
+            assert!(
+                sift.file(&mut desk.log, "lab.pdf", &folder, false).is_err(),
+                "{folder:?}"
+            );
         }
 
         assert_eq!(sift.in_watched("lab.pdf").unwrap(), desk.downloads.join("lab.pdf"));
@@ -861,12 +1200,13 @@ mod tests {
             since: LONG_AGO,
             hide_for: None,
             notify: true,
+            auto_move: false,
         };
         let mut sift = Sift::new(places, None, Aside::load(desk.scratch.dir()));
 
         let stuck = message(sift.list(now()));
 
-        assert_eq!(stuck.message, "No folder to file into is set.");
+        assert_eq!(stuck.message, "Sift has no folder to move files into.");
         assert!(stuck.hint.contains("Settings"), "{}", stuck.hint);
         assert!(stuck.in_settings);
     }
@@ -894,7 +1234,7 @@ mod tests {
         }
         let stuck = message(sift.list(now()));
         assert!(
-            stuck.message.ends_with("Autumn has no folders yet."),
+            stuck.message.ends_with("Autumn has no folders in it."),
             "{}",
             stuck.message
         );
@@ -903,7 +1243,7 @@ mod tests {
         fs::remove_dir(&desk.term).unwrap();
         let stuck = message(sift.list(now()));
         assert!(
-            stuck.message.starts_with("This folder is not there: "),
+            stuck.message.starts_with("Could not find the folder: "),
             "{}",
             stuck.message
         );
@@ -919,7 +1259,7 @@ mod tests {
         let stuck = message(sift.list(now()));
 
         assert!(
-            stuck.message.starts_with("The folder to watch is not there: "),
+            stuck.message.starts_with("Could not find the watched folder: "),
             "{}",
             stuck.message
         );

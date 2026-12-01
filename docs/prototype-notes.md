@@ -27,6 +27,35 @@ pnpm tauri build --bundles app
 That takes about 50 seconds and writes `src-tauri/target/release/bundle/macos/Shelf.app`. The build folder
 (`src-tauri/target`) grows to several GB. `cargo clean` in `src-tauri` empties it.
 
+## A build for friends
+
+```bash
+pnpm release:mac
+```
+
+That builds `Shelf.app`, signs it with a Developer ID certificate, has Apple notarize it, and packs it in
+`src-tauri/target/release/bundle/dmg/Shelf_0.1.0_aarch64.dmg`. A friend opens the disk image, drags Shelf onto
+Applications, and opens it with a double click. Apple Silicon only. The script is `scripts/release-mac.sh`. Most
+of its few minutes are spent waiting for Apple.
+
+- **The plain build is as before.** `tauri.conf.json` keeps `"signingIdentity": "-"`, which needs no
+  certificate. The script names the certificate in `APPLE_SIGNING_IDENTITY`, which wins over the file. Tauri
+  then signs with the hardened runtime, which is on unless switched off.
+- **The script notarizes, not Tauri.** Tauri can, but only from a password or a key in environment variables,
+  and then every packaged build goes to Apple. The script calls `notarytool` with a sign-in kept in the keychain.
+- **Apple checks twice:** the app, then the disk image. Its answer is stapled to each, so a Mac with no network
+  can open them.
+- **Set up once on the Mac that builds,** by hand:
+  1. A "Developer ID Application" certificate: Xcode, Settings, Accounts, Manage Certificates, the + button.
+  2. An app-specific password, made at account.apple.com under Sign-In and Security.
+  3. `xcrun notarytool store-credentials shelf-notary --apple-id <Apple ID> --team-id <team ID>`, which asks
+     for that password and keeps it in the keychain. The script only knows the name `shelf-notary`.
+- **When the wait for Apple breaks off,** as it does when the Mac sleeps: `pnpm release:mac --no-build` goes
+  on with the app as it was built. A new build would be a new app to Apple. The first thing a new certificate
+  sends can wait there for hours. After that, a minute or two.
+- **Notifications post from the signed app,** and macOS did not ask for the permission again.
+- **To publish:** attach the disk image to a release on GitHub.
+
 ## Layout
 
 | Path                              | What it holds                                                             |
@@ -36,10 +65,12 @@ That takes about 50 seconds and writes `src-tauri/target/release/bundle/macos/Sh
 | `src/shelf/`                      | The shelf's view, its calls to the core, drag out                         |
 | `src/sift/`                       | Sift's view (`SiftView.tsx`, `FileCard.tsx`), and its page of the settings (`SiftSettings.tsx`, `FolderCard.tsx`) |
 | `src/settings/`                   | The settings window: its frame, General, Storage, and the small pieces the pages share (`controls.tsx`) |
+| `src/ai/`                         | The AI page of the settings window                                        |
 | `src-tauri/src/lib.rs`            | The glue: reads the settings, starts the modules that run, builds the tray |
 | `src-tauri/src/modules/mod.rs`    | The list of modules, and which of them run                                |
 | `src-tauri/src/modules/shelf/`    | The Shelf module. `items.rs` is the shelf itself                          |
-| `src-tauri/src/modules/sift/`     | The Sift module. `listing.rs` is the one to read first: what the view shows and what its buttons do. `folders.rs` reads the list of folders, `order.rs` finds names, `watch.rs` watches the watched folder, `announce.rs` decides what a notification says, `setup.rs` is its page of the settings |
+| `src-tauri/src/modules/sift/`     | The Sift module. `listing.rs` is the one to read first: what the view shows and what its buttons do. `folders.rs` reads the list of folders, `order.rs` finds names, `watch.rs` watches the watched folder, `announce.rs` decides what a notification says, `clues.rs` and `guess.rs` are its question for a model, `setup.rs` is its page of the settings |
+| `src-tauri/src/modules/ai/`       | The AI module. `model.rs` asks a model a question, `http.rs` sends it, `config.rs` is its part of the settings |
 | `src-tauri/src/settings.rs`       | The settings file, and each module's own values in it                     |
 | `src-tauri/src/log.rs`            | The action log: move, rename, undo                                        |
 | `src-tauri/src/panel.rs`          | The panel's window: create, place, destroy. One part per system           |
@@ -89,6 +120,9 @@ Beyond Tauri itself (2.12.7: Tauri 3 is in alpha, stay on 2 for now).
 | `objc2-user-notifications`      | 0.3.2   | System notifications (macOS)             | 12 KB. The same. Was in `Cargo.lock` already    |
 
 - **Dragging files in needs no plugin.** Tauri gives the dropped files' paths itself.
+- **The AI module adds no library.** The model server is on this machine and speaks plain HTTP, so `http.rs` is
+  about 100 lines over Rust's own `TcpStream`: one request, one answer, no `https://`. `reqwest` is named in
+  `Cargo.lock` for Linux only. Using it on macOS would add many packages to the app.
 - **`notify` uses each system's own watcher:** FSEvents on macOS, ReadDirectoryChangesW on Windows. Its four
   packages are `notify`, `notify-types`, `xxhash-rust` and, on macOS, `objc2-core-services`. `Cargo.lock` names
   four more, for Linux and BSD. They are never downloaded here.
@@ -138,29 +172,13 @@ Beyond Tauri itself (2.12.7: Tauri 3 is in alpha, stay on 2 for now).
     ahead. `notify.rs` makes a kind per button text ("Move to Physique") the first time it is used, and gives
     macOS the whole list again.
 
-## Open: the settings window and the keyboard
+## Seen once: the settings window and the keyboard
 
-Seen by Jerry on 28 and 29 Nov 2026, and not explained yet.
-
-- **28 Nov:** in the keyword field, no blinking caret and no text pointer. Later the same evening it worked.
-- **29 Nov:** over a card's handle, no open hand and no hover, until the first click.
-- **Measured in the app:** the page is right each time. The field has the focus and takes typed text. The
-  handle is what is under the pointer, and its style asks for the open hand. The folder picker does not take
-  the keyboard away.
-- **Measured with Jerry's own hand** (29 Nov, a test build that writes down what it is told): the window opened
-  from the gear was the app in front at once. Over the handle the page was told of the hover both times, and
-  Shelf gave the pointer the open hand. Jerry saw the hand. So it comes and goes, and that run was a good one.
-- **One reading, not proven:** at times the window is shown while Shelf is not the app in front. The web view
-  then draws no caret, does not change the pointer and tells the page of no hover, until a click in the window.
-  Apple's developer forum has reports since macOS 14 that an app with no Dock icon is shown without being made
-  active (threads 739075, 832795, 836619).
-- **How to tell:** the three round buttons are grey while the window does not have the keyboard. The test aid's
-  `state` says `app active` and the pointer's shape.
-- **A fix others report for that:** give Shelf a Dock icon while the settings window is open, then take it
-  away. Not tried, and a choice for Jerry.
-- **A lead, from scripted runs on 29 Nov:** with the panel open, the panel was the window with the keyboard
-  while the settings window was open, in 9 runs of 9. Not tried by hand, nor with the panel closed.
-- **Changed meanwhile:** the handle's hover is darker, since the old one was faint on so small a box.
+- **What was seen,** on 28 and 29 Nov 2026, when the window was first built: no caret in the keyword field, and
+  no open hand over a card's handle until the first click. The page itself was right each time.
+- **It did not come back,** and nobody knows why it happened.
+- **How to tell if it does:** the three round buttons are grey while the window does not have the keyboard. The
+  test aid's `state` says `app active` and the pointer's shape.
 
 ## How it is tested without a mouse
 
@@ -186,6 +204,12 @@ By script:
     `Shelf.app/Contents/MacOS/shelf` itself.
   - Give the commands through something that stays open, such as `tail -f` on a file. When standard input
     closes, the app reads no more commands.
+- **With a model:** LM Studio open, its server started (Developer tab), and nothing else to set: the scratch
+  settings need no `"ai"` part. `state` has a line `ai module: runs` or `off`. A model's guess shows about a
+  second after a file arrives, and half a minute after when the server has to load the model first. For "no
+  model", set `"server"` under `"ai"` to an address where nothing listens, such as `http://localhost:9`.
+- **A download's address is made up** with `xattr -wx com.apple.metadata:kMDItemWhereFroms <hex>` on a scratch
+  file. The hex of a list of two addresses is in the test of `clues.rs`.
 - **`SHELF_DATA_DIR`** names a scratch folder for Shelf's own files, in such a build only. Sift is always tested
   on scratch folders with made-up names, never on the real Downloads.
 - **Check that the binary has the test aid before running it:** `grep -a -c SHELF_DATA_DIR` on the copy must say
@@ -228,18 +252,30 @@ pnpm type-check
 - **The Windows linter runs from the Mac.** It links nothing. This Mac has no Windows resource compiler, so a
   stand-in takes its place, named in `RC_x86_64_pc_windows_msvc`: it says it is GNU windres when asked with
   `-V`, and writes an empty file at the path after `--output`. It does not cover the test aid.
-- **Tests are few on purpose:** only the ones that protect a real behaviour. 101 today. One of them watches a
+- **Tests are few on purpose:** only the ones that protect a real behaviour. 123 today. None needs a model:
+  the AI module's tests talk to a small server of their own, on this machine. One of them watches a
   real scratch folder, and takes two seconds.
 
 By hand, by Jerry: anything that needs a real pointer or the eyes. So far: the prototype (25 Nov 2026), the
 Sift tab (27 and 28 Nov), the settings window (29 Nov, all eleven points), and the watcher with date added
-and the panel's X (29 Nov). What came out of each is built.
+and the panel's X (29 Nov). What came out of each is built. The AI module (30 Nov) is checked by script only so
+far.
 
 ## Not checked yet
 
+- **`pnpm release:mac` past the signing.** Apple has not answered the first submission yet.
+- **The AI module, by eye:** the sparkle on a folder button and the one that breathes, the order that waits
+  for the pointer to leave, the AI page, and both notifications ("Looks like", "Moved to") posted for real by
+  the built app. By script, with LM Studio 0.4.28 and its three models on this Mac: a guess from the name, from the
+  text and from the download's address, a click on another folder, auto-move with Undo, no server, the
+  module off.
+- **Another server than LM Studio.** Ollama and llama.cpp speak the same protocol. Neither was tried.
 - **Windows,** beyond the linter and a build on GitHub. See [windows-checklist.md](windows-checklist.md).
 - **The two questions macOS asks,** about Downloads and about a folder kept in the cloud, in the packaged app.
-- **"Use Downloads"** in the settings window, by script: no session reads the real Downloads.
+- **"Use Downloads"** in the settings window, by script: no session reads the real Downloads. The same goes for
+  a reset with folders set: after one, the watched folder is Downloads. By script, a reset was only run with no
+  folder to list, then the test build was quit.
+- **The Reset buttons and "Keep both", by eye.** By script: the core's side of each, and the panel's lines.
 - **The watcher on a folder kept in the cloud.** It works on the real Downloads, with a browser's downloads.
 - **A file hidden for 6 months coming back.** Unit tested with a made-up clock.
 - **Notifications:** the summary for several files and the one for a move that cannot be done, by eye. The
@@ -262,9 +298,7 @@ The panel and the shelf:
 - The shelf is forgotten when Shelf quits.
 - The panel opens on the tab used last. The page remembers it.
 - The interface is in English only. The icons are placeholders. There is no ESLint yet.
-- The words of the interface are a first draft. Jerry goes over all the wording once everything is built, so
-  until then a label is only changed when Jerry asks.
-- The app is not signed or notarized. Friends would need that to open it without a warning.
+- The disk image has no picture and no arranged icons. Tauri's own needs Finder to be scripted.
 
 The core:
 
@@ -298,6 +332,8 @@ Sift:
 - A notification is known by a name: `sift-file:` and the file's name, `sift-moved:` and the move's id in the
   action log, `sift-files` for a summary. A later one with the same name takes the place of the earlier.
 - What a notification is about is kept until Shelf quits. One clicked after that only opens the panel.
+- A move made from a notification is kept for the panel, which asks at each look (`sift_filed_unseen`) and gets
+  it once. Undo in the panel takes the "Moved" notification away.
 - Every look, Sift's own or the page's, notes the new files as seen. Only a look after a change in the watched
   folder can announce them.
 - Sift asks macOS for the permission when it starts with the switch on, and when the switch is turned on.
@@ -306,6 +342,10 @@ Sift:
 - The watcher is put in place when Sift starts, after each change of the settings, and before each look. That
   last one is how a watched folder that was not there gets tried again.
 - The reason written in the action log is "You chose" and the folder's own name, not the name on its button.
+- "Keep both" tries the file's own name first, then `(1)` to `(99)` before the name's ending. The log refuses a
+  name that is taken, so no number is given twice.
+- `sift_file` answers with what the filed line shows, and refuses with a line and whether a file of the same
+  name is in the way. Only then does the card offer "Keep both".
 - A hidden file comes back as an older download, never as a new one. Undo of Hide all brings back what Hide all
   hid, not what was hidden before.
 - The summary counts a file under the first folder it names.
@@ -317,6 +357,37 @@ Sift:
   "Folders inside", and finds them again on the way back.
 - The sheet paints no background, and the fade is a mask: the window's own material has no one colour to match.
 - The accent blue is darker in light mode (`#0071e3`), so that white text on it can be read.
+
+The AI module and Sift's question:
+
+- The module keeps nothing while it runs. Its settings are read at each question, so a change counts at once.
+- One kind of request: `POST /v1/chat/completions`, with the answer's shape as a JSON schema, at most 120
+  tokens, temperature 0, and `ttl` 300. The list of models is `GET /v1/models`, without the ones whose name has
+  "embed" in it.
+- A question may wait 120 seconds for its answer, and the list of models 3. A server that is not running
+  refuses at once.
+- The answer's shape puts the reason before the folder: a model that has said why picks better.
+- The question's words (`TASK` in `guess.rs`) were tried on 14 made-up file names with three models. A change
+  to them is worth the same trial: a small model follows them to the letter.
+- A model's answer is read loosely: a number or a folder's name, with or without text around it. Anything
+  else is "no guess".
+- What a model said is kept until Shelf quits, by the file's name and the moment it arrived. A file that is no
+  longer new is forgotten.
+- A file the model gave no answer for is asked about again after 60 seconds, at the next look, or at once when
+  the settings name another server or model. After a first question with no answer, the others of that round
+  are not sent.
+- A change of the server's address empties the model's name: it means nothing on another server.
+- The download's address loses what follows its `?`, and is cut at 200 letters. On macOS it is read with
+  `getxattr` and a few lines that read Apple's binary list, in `clues.rs`: `unsafe` Rust and no library. On
+  Windows it is the file's `Zone.Identifier`, written from reading and never run.
+- A text file is known by the end of its name (`TEXT_KINDS` in `clues.rs`). 4 KB of it are read.
+- The reason in the action log: "You chose English. The model said Histoire: text is about the French
+  Revolution" for a click, "The model said Chimie: ..." or "Its name names Chimie" for a file Sift moved by
+  itself.
+- Auto-move only takes the files that just arrived: one that was there when the switch was turned on stays,
+  and so does one that Undo brought back.
+- The "Try" button asks about `devoir 4 - cinématique.docx` among four made-up folders. It works with both
+  modules off.
 
 The settings window:
 
@@ -331,6 +402,9 @@ The settings window:
   settings file never counts.
 - Clearing the action log removes its file, and an open panel drops its "filed" lines. Clearing the list of
   files put aside brings them all back at once.
+- A reset renames `settings.json` to `settings-old.json`, in place of the one an earlier reset kept. Sift takes
+  the empty settings at once: no folders, Downloads as the watched folder, and a new `since`, so the files that
+  were new become older downloads. A module's switch still waits for the next start.
 - On macOS the three round buttons are placed by a number (14 and 30 points), worked out from the 44 points the
   page leaves at its top. On Windows the window has the system's title bar.
 - The mock-up did not draw three states, built in its orange line and kept by Jerry: settings that cannot be
@@ -348,11 +422,14 @@ The settings window:
 - **On Windows, "arrived" is when the file was made.** A file moved into Downloads from elsewhere counts as an
   older download there.
 - **A new folder to file into** shows at the next look, not at once: only the watched folder is watched.
+- **More than 10 new files with no guess from their name:** the model is asked about the 10 newest. The others
+  are asked about at a later look.
+- **The AI page does not hear of a change made elsewhere** until the window comes to the front again.
+- **The model's reason is in English,** whatever the file's language. The interface is in English only.
+- **Nothing counts the model's hits and misses yet.** The action log has what is needed.
 - **On Windows, a watched folder that is removed and made again** is no longer watched, says `notify`, and
   Sift does not know it. A restart, or a change of the watched folder, watches it again. On macOS the watch
   holds.
-- **A file moved from a notification has no "filed" line in the panel.** The panel only lists the moves it made
-  itself. The Undo is on the "Moved" notification, until Shelf quits.
 - **An Undo the line can no longer honour** (the file was moved on by hand) stays until the panel closes.
 - **After Restart, the settings window is closed.** The new process does not know it was asked for.
 - **A module's switch needs a restart.**
@@ -376,4 +453,7 @@ From web searches on 26 and 29 Nov 2026. None of it has been tried in Shelf, and
 - **Where a file was downloaded from** can be read on both systems with no new library. Chrome and Firefox both
   record it, except in private windows.
 - **The text of a PDF:** built into macOS (PDFKit, 1 small library). Windows has no built-in way, so it needs a
-  PDF library of about 23 to 30 parts.
+  PDF library of about 23 to 30 parts. It would be the model's best clue for a file like `scan_0042.pdf`.
+- **LM Studio's server,** from its docs on 30 Nov 2026: a model is loaded at the first question that names it,
+  and unloaded after 60 minutes with no question, or after the `ttl` a request gives, in seconds. Its list of
+  models has every downloaded model, loaded or not.

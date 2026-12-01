@@ -1,16 +1,18 @@
 import {type ComponentType, useCallback, useEffect, useState} from "react";
 import {getCurrentWindow} from "@tauri-apps/api/window";
-import {HardDrive, ListFilter, type LucideProps, SlidersHorizontal} from "lucide-react";
+import {HardDrive, ListFilter, type LucideProps, SlidersHorizontal, Sparkle} from "lucide-react";
 
 import "./Settings.scss";
 import {type General, onPageAsked, type PageId, pagesToLookAt, readGeneral} from "./api.ts";
 import GeneralPage from "./GeneralPage.tsx";
 import StoragePage from "./StoragePage.tsx";
+import AiSettings from "../ai/AiSettings.tsx";
 import SiftSettings from "../sift/SiftSettings.tsx";
 
 const PAGES: {id: PageId; name: string; Icon: ComponentType<LucideProps>}[] = [
     {id: "general", name: "General", Icon: SlidersHorizontal},
     {id: "sift", name: "Sift", Icon: ListFilter},
+    {id: "ai", name: "AI", Icon: Sparkle},
     {id: "storage", name: "Storage", Icon: HardDrive},
 ];
 
@@ -95,6 +97,7 @@ export default function Settings() {
             <main className="set_page">
                 {page === "general" && general && <GeneralPage general={general} onChanged={changed}/>}
                 {page === "sift" && <SiftSettings looks={looks} onChanged={refresh}/>}
+                {page === "ai" && <AiSettings looks={looks}/>}
                 {page === "storage" && <StoragePage looks={looks} onChanged={refresh}/>}
             </main>
         </div>

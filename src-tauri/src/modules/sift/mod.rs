@@ -6,6 +6,7 @@
 //! - `waiting.rs` lists the files that wait to be filed.
 //! - `watch.rs` watches the watched folder, and says when something in it changed.
 //! - `aside.rs` remembers the files the person put aside: skipped, or hidden for a while.
+//! - `clues.rs` gathers what is known about a file, and `guess.rs` asks a model where it goes.
 //! - `announce.rs` decides what a notification says about new files, and remembers the ones posted.
 //! - `filing.rs` files one, through the action log, so that it can be undone.
 //! - `listing.rs` puts those together: what the view shows, and what its buttons do.
@@ -14,25 +15,29 @@
 //!
 //! All but the last are plain Rust. This file says what the module is, starts it, and joins it to the core.
 //!
-//! Without a model Sift never guesses. It offers the folders, and the person picks one.
+//! Sift guesses from a file's name first. When the name names no folder and the AI module runs, it asks a model,
+//! away from every other thread, and the answer shows when it comes. With no model Sift works as without the
+//! module: it offers the folders, and the person picks one.
 //!
 //! Sift looks at the folders when the interface asks. While it runs it also watches the watched folder, and tells
 //! the interface when to ask again. With the panel closed, a dot on the tray icon says that a new file waits, and
-//! a notification offers to file one whose name names a folder.
+//! a notification offers to file one that has a guess. Set to move files by itself, Sift files it, and the
+//! notification says where it went, with Undo.
 
 use std::{io, path::Path, sync::Mutex, thread, time::SystemTime};
 
 use tauri::{AppHandle, Emitter, Manager};
 
 use self::{
-    announce::{About, News, Told},
+    announce::{About, Guess, News, Told},
     aside::Aside,
     config::{Config, Places},
-    listing::{Listing, Sift},
+    filing::By,
+    listing::{Key, Listing, Row, Sift},
     setup::Where,
     watch::Watch,
 };
-use super::{Module, System};
+use super::{Module, System, ai};
 use crate::{
     DataDir,
     log::ActionLog,
@@ -45,10 +50,12 @@ use crate::{
 
 mod announce;
 mod aside;
+mod clues;
 pub mod commands;
 mod config;
 mod filing;
 mod folders;
+mod guess;
 mod listing;
 mod order;
 mod setup;
@@ -58,7 +65,7 @@ mod watch;
 pub const MODULE: Module = Module {
     id: "sift",
     name: "Sift",
-    about: "Files your downloads into your folders",
+    about: "Moves downloaded files into your folders in one click",
     systems: &[System::MacOs, System::Windows],
 };
 
@@ -124,31 +131,104 @@ fn look(app: &AppHandle, announce: bool) {
 }
 
 /// What follows every look, Sift's own or one the interface asked for: the dot on the tray icon, the notifications
-/// that no longer mean anything taken away, and, with `announce`, a notification about the files that just
-/// arrived, if one of them has a guess.
-///
-/// Nothing is announced while the panel is open: it shows the files itself.
+/// that no longer mean anything taken away, a model asked about the new files whose name gives no guess, and, with
+/// `announce`, a notification about the files that just arrived, if one of them has a guess.
 fn looked(app: &AppHandle, listing: &Listing, announce: bool) {
     tray::mark(app, listing.has_new());
     let Listing::Ready { fresh, .. } = listing else {
         return;
     };
+    let Some(told) = app.try_state::<ToldState>() else {
+        return;
+    };
+    let arrived = {
+        let mut told = told.lock().unwrap();
+        // Seen from now on, whether or not they are announced.
+        let arrived = told.unseen(fresh);
+        notify::remove(&told.outdated(fresh));
+        arrived
+    };
+    // Only what just arrived is news, and only after a change in the watched folder.
+    let news = if announce { arrived } else { Vec::new() };
+    ask_model(app, fresh, news.iter().map(|row| row.key()).collect());
+    tell(app, &news);
+}
+
+/// Asks a model where the new files go whose name gives no guess, on a thread of its own: an answer takes about a
+/// second, and the first one much longer when the server has to load the model. Every window is told to look again
+/// after each answer. `news` are the files that just arrived: what the model is sure of is announced for those.
+///
+/// Does nothing when the AI module does not run, or has Sift switched off. With no server running, each question
+/// is refused at once and nothing shows.
+fn ask_model(app: &AppHandle, fresh: &[Row], news: Vec<Key>) {
+    let Some(sift) = app.try_state::<SiftState>() else {
+        return;
+    };
+    let Some(model) = ai::for_sift(app) else {
+        return;
+    };
+    let Some(ask) = (sift.lock().unwrap()).next_to_ask(fresh, &model, SystemTime::now()) else {
+        return;
+    };
+    let app = app.clone();
+    thread::spawn(move || {
+        let sift = app.state::<SiftState>();
+        // Once a question got no answer, the others of this round are not sent: each would wait as long.
+        let mut silent = false;
+        let mut asked = Vec::new();
+        for file in ask.files {
+            let answer = if silent {
+                Err(())
+            } else {
+                let clues = clues::gather(&file.path, &file.name, file.size);
+                guess::ask(&model, &clues, &ask.folders).map_err(|error| {
+                    eprintln!("the model gave no answer about {}: {error}", file.name);
+                    silent = true;
+                })
+            };
+            (sift.lock().unwrap()).answered(file.key.clone(), answer, &model, SystemTime::now());
+            asked.push(file.key);
+            let _ = app.emit(CHANGED, ());
+        }
+
+        let told: Vec<Key> = asked.into_iter().filter(|key| news.contains(key)).collect();
+        if told.is_empty() {
+            return;
+        }
+        let listing = sift.lock().unwrap().list(SystemTime::now());
+        if let Listing::Ready { fresh, .. } = &listing {
+            let rows: Vec<&Row> = fresh.iter().filter(|row| told.contains(&row.key())).collect();
+            tell(&app, &rows);
+        }
+    });
+}
+
+/// Says what there is to say about these files, which just arrived: a notification, if one of them has a guess.
+/// Set to move files by itself, Sift files the ones with a guess instead, and the notification says where they
+/// went.
+///
+/// Nothing is said while the panel is open: it shows the files itself. Nothing is moved then either.
+fn tell(app: &AppHandle, rows: &[&Row]) {
+    if rows.is_empty() {
+        return;
+    }
     let (Some(sift), Some(told)) = (app.try_state::<SiftState>(), app.try_state::<ToldState>()) else {
         return;
     };
-    let mut told = told.lock().unwrap();
-    // Seen from now on, whether or not they are announced.
-    let arrived = told.unseen(fresh);
-    notify::remove(&told.outdated(fresh));
-
-    let (notifies, watched) = {
+    let (notifies, by_itself, watched) = {
         let sift = sift.lock().unwrap();
-        (sift.notifies(), setup::last(sift.watched()))
+        (sift.notifies(), sift.moves_by_itself(), setup::last(sift.watched()))
     };
-    if !announce || !notifies || panel::is_open(app) {
+    if !notifies || panel::is_open(app) {
         return;
     }
-    let Some(news) = announce::news(&arrived) else {
+    // A move nobody is told about would be a file that vanished: Sift only moves by itself when the notification
+    // can be posted. A build that cannot post at all says on standard output what it would post, for the tests.
+    if by_itself && matches!(notify::state(), notify::State::Allowed | notify::State::Unavailable) {
+        move_by_itself(app, rows.iter().filter_map(|row| announce::guess(row)).collect());
+        return;
+    }
+    let Some(news) = announce::news(rows) else {
         return;
     };
     let (title, body) = announce::words(&news, &watched);
@@ -164,7 +244,7 @@ fn looked(app: &AppHandle, listing: &Listing, announce: bool) {
                 }),
             };
             notify::post(&notice);
-            told.posted(notice.id, About::File(guess));
+            told.lock().unwrap().posted(notice.id, About::File(guess));
         }
         // No button: a click opens the panel on Sift.
         News::Several(_) => notify::post(&Notice {
@@ -174,6 +254,68 @@ fn looked(app: &AppHandle, listing: &Listing, announce: bool) {
             button: None,
         }),
     }
+}
+
+/// Files each of these files into the folder guessed for it, and says so in a notification: with Undo for one
+/// file, as a summary for several. The panel gives each its filed line, with Undo, the next time it opens. A file
+/// that cannot be moved stays where it is, and a notification says why.
+fn move_by_itself(app: &AppHandle, guesses: Vec<Guess>) {
+    let (Some(sift), Some(told)) = (app.try_state::<SiftState>(), app.try_state::<ToldState>()) else {
+        return;
+    };
+    let log = app.state::<Mutex<ActionLog>>();
+    let mut moved = Vec::new();
+    let mut actions = Vec::new();
+    for guess in guesses {
+        let filed = (sift.lock().unwrap()).file_unseen(&mut log.lock().unwrap(), &guess.file, &guess.path, By::Sift);
+        match filed {
+            Ok(action) => {
+                moved.push(guess);
+                actions.push(action);
+            }
+            // The same plain line the panel would show on the file's card.
+            Err(why) => notify::post(&Notice {
+                id: format!("sift-file:{}", guess.file),
+                title: guess.file,
+                body: why,
+                button: None,
+            }),
+        }
+    }
+    if moved.is_empty() {
+        return;
+    }
+    let (title, body) = announce::moved_words(&moved);
+    if let ([guess], [action]) = (moved.as_slice(), actions.as_slice()) {
+        let notice = Notice {
+            id: moved_id(*action),
+            title,
+            body,
+            button: Some(Button {
+                action: UNDO,
+                title: "Undo".to_owned(),
+            }),
+        };
+        notify::post(&notice);
+        (told.lock().unwrap()).posted(
+            notice.id,
+            About::Moved {
+                action: *action,
+                file: guess.file.clone(),
+            },
+        );
+    } else {
+        // No button: a click opens the panel on Sift, where each file has its line with Undo.
+        notify::post(&Notice {
+            id: "sift-moved-files".to_owned(),
+            title,
+            body,
+            button: None,
+        });
+    }
+    // An open panel looks again, and the dot follows.
+    let _ = app.emit(CHANGED, ());
+    look(app, false);
 }
 
 /// A click on one of Sift's notifications. Its button files the file, or puts it back. A click on the notification
@@ -189,11 +331,13 @@ fn clicked(app: &AppHandle, id: &str, click: &Click) {
     let log = app.state::<Mutex<ActionLog>>();
     let done = match (click, about) {
         (Click::Button(button), Some(About::File(guess))) if button == MOVE => {
-            let filed = (sift.lock().unwrap()).file(&mut log.lock().unwrap(), &guess.file, &guess.path);
+            // The panel did not make this move: it gets the file's filed line when it next looks.
+            let filed =
+                (sift.lock().unwrap()).file_unseen(&mut log.lock().unwrap(), &guess.file, &guess.path, By::Person);
             filed
                 .map(|action| {
                     let notice = Notice {
-                        id: format!("sift-moved:{action}"),
+                        id: moved_id(action),
                         title: format!("Moved to {}", guess.folder),
                         body: guess.file.clone(),
                         button: Some(Button {
@@ -241,6 +385,21 @@ fn clicked(app: &AppHandle, id: &str, click: &Click) {
             button: None,
         }),
     }
+}
+
+/// The name of the notification that says a file was moved.
+fn moved_id(action: u64) -> String {
+    format!("sift-moved:{action}")
+}
+
+/// Takes away the notification that says a file was moved, once the panel has undone that move: its Undo button
+/// has nothing left to do.
+pub(super) fn forget_moved(app: &AppHandle, action: u64) {
+    let id = moved_id(action);
+    if let Some(told) = app.try_state::<ToldState>() {
+        told.lock().unwrap().take(&id);
+    }
+    notify::remove(&[id]);
 }
 
 /// Puts the watch on the folder Sift watches now. It is called when Sift starts, after each change of the settings,
@@ -350,10 +509,11 @@ pub fn stored(data: &Path) -> Stored {
         large: storage::is_large(size),
         detail: format!("{skipped} skipped, {hidden} hidden"),
         warning: Some(if all == 1 {
-            "The file it lists shows again in Sift.".to_owned()
+            "The file in this list will show again in Sift.".to_owned()
         } else {
-            format!("The {all} files it lists all show again in Sift.")
+            format!("The {all} files in this list will show again in Sift.")
         }),
+        verb: "Clear",
     }
 }
 
@@ -415,7 +575,7 @@ mod tests {
 
         // The person clicks the first one.
         let folder = choices[0].path.clone();
-        let action = filing::file_into(&mut log, &file.path, &folder).unwrap();
+        let action = filing::file_into(&mut log, &file.path, &folder, false, "You chose Physique").unwrap();
         assert_eq!(action.module, "sift");
         assert_eq!(
             fs::read_to_string(folder.join("Physique - labo 3.pdf")).unwrap(),

@@ -15,7 +15,7 @@ type Props = {
 /** Shelf's own files: what each is, how big it is, and a way to clear the two that grow. */
 export default function StoragePage({looks, onChanged}: Props) {
     const [storage, setStorage] = useState<Storage | null>(null);
-    // The file whose Clear was clicked, by name: its warning shows, with the button that really clears.
+    // The file whose Clear or Reset was clicked, by name: its warning shows, with the button that really does it.
     const [asking, setAsking] = useState<string>();
     const [note, setNote] = useState<string>();
 
@@ -61,7 +61,7 @@ export default function StoragePage({looks, onChanged}: Props) {
                             {file.warning !== null && (
                                 <button className="set_btn" disabled={file.size === 0}
                                         onClick={() => setAsking(asking === file.file ? undefined : file.file)}>
-                                    Clear…
+                                    {file.verb}…
                                 </button>
                             )}
                         </div>
@@ -77,14 +77,14 @@ export default function StoragePage({looks, onChanged}: Props) {
                                     Cancel
                                 </button>
                                 <button className="set_btn set_btn--danger" onClick={() => clear(file.file)}>
-                                    Clear
+                                    {file.verb}
                                 </button>
                             </div>
                         )}
                     </div>
                 ))}
             </div>
-            <p className="set_hint">They are in {storage.folder}. Nothing here touches your own files.</p>
+            <p className="set_hint">They are in {storage.folder}.</p>
         </>
     );
 }

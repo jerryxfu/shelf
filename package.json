@@ -9,7 +9,8 @@
         "build": "tsc -b && vite build",
         "type-check": "tsc -b --noEmit",
         "preview": "vite preview",
-        "tauri": "tauri"
+        "tauri": "tauri",
+        "release:mac": "bash scripts/release-mac.sh"
     },
     "dependencies": {
         "@crabnebula/tauri-plugin-drag": "^2.1.0",

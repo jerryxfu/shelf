@@ -13,10 +13,17 @@ use tauri::{AppHandle, Emitter, Manager, ipc::Response};
 
 use super::{
     MODULE, SiftState,
-    listing::{self, Listing, Sift},
+    clues::Clues,
+    folders::Folder,
+    guess,
+    listing::{self, Filed, Listing, Refused, Sift},
     setup::{self, Card, Page, Where},
 };
-use crate::{log::ActionLog, notify, preview, reveal, settings_window};
+use crate::{
+    log::ActionLog,
+    modules::ai::{self, commands::why},
+    notify, preview, reveal, settings_window,
+};
 
 /// The side of a file's picture in the view, in points.
 const PICTURE: f64 = 34.0;
@@ -29,19 +36,31 @@ const PICTURE: f64 = 34.0;
 pub fn sift_list(app: AppHandle) -> Result<Listing, String> {
     super::watch(&app);
     let listing = with_sift(&app, |sift| Ok(sift.list(SystemTime::now())))?;
-    // The page shows them: no notification.
+    // The page shows them: no notification. A model is asked about the ones whose name gives no guess, and the
+    // page is told to look again when it answers.
     super::looked(&app, &listing, false);
     Ok(listing)
 }
 
-/// Files a waiting file into a folder: one of those `sift_list` offered, given back as it was. Answers with the id
-/// of the action, for `sift_undo`.
+/// Files a waiting file into a folder: one of those `sift_list` offered, given back as it was. Answers with what
+/// the file's filed line shows, and the id of the action for `sift_undo`. The error says whether a file of the same
+/// name is in the way: asked again with `keep_both`, the file goes next to it, with a number in its name.
 #[tauri::command(async)]
-pub fn sift_file(app: AppHandle, name: String, folder: PathBuf) -> Result<u64, String> {
-    with_sift(&app, |sift| {
-        let log = app.state::<Mutex<ActionLog>>();
-        sift.file(&mut log.lock().unwrap(), &name, &folder)
-    })
+pub fn sift_file(app: AppHandle, name: String, folder: PathBuf, keep_both: bool) -> Result<Filed, Refused> {
+    let Some(sift) = app.try_state::<SiftState>() else {
+        return Err(off().into());
+    };
+    let log = app.state::<Mutex<ActionLog>>();
+    let mut sift = sift.lock().unwrap();
+    let mut log = log.lock().unwrap();
+    sift.file(&mut log, &name, &folder, keep_both)
+}
+
+/// The files filed away from the panel since it last asked, as from a notification. The page gives each its filed
+/// line, with Undo. They are handed over once.
+#[tauri::command(async)]
+pub fn sift_filed_unseen(app: AppHandle) -> Result<Vec<Filed>, String> {
+    with_sift(&app, |sift| Ok(sift.take_unseen()))
 }
 
 /// Puts a filed file back where it was.
@@ -50,7 +69,10 @@ pub fn sift_undo(app: AppHandle, action: u64) -> Result<(), String> {
     with_sift(&app, |sift| {
         let log = app.state::<Mutex<ActionLog>>();
         sift.undo(&mut log.lock().unwrap(), action)
-    })
+    })?;
+    // If the move was made from a notification, the one that says "Moved" goes.
+    super::forget_moved(&app, action);
+    Ok(())
 }
 
 /// Skips a new file: "later". It stays where it is, and joins the older downloads.
@@ -164,6 +186,47 @@ pub fn sift_set_notify(app: AppHandle, on: bool) -> Result<Page, String> {
     done
 }
 
+/// Sets whether Sift moves a new file by itself when its guess is sure. A notification then says where it went,
+/// with Undo.
+#[tauri::command(async)]
+pub fn sift_set_auto_move(app: AppHandle, on: bool) -> Result<Page, String> {
+    change(&app, |at| setup::set_auto_move(at, on))
+}
+
+/// Asks the model the settings name where a made-up file goes, among made-up folders, and answers with one line
+/// for the AI page: what the model said, and how long it took. It is the page's "Try" button, and it works with
+/// both modules off: it is there to check the server before anything relies on it.
+#[tauri::command(async)]
+pub fn sift_try_model(app: AppHandle) -> Result<String, String> {
+    const FILE: &str = "devoir 4 - cinématique.docx";
+    let model = ai::configured(&app)?;
+    let folders: Vec<Folder> = ["Chimie", "English", "Histoire", "Physique"]
+        .iter()
+        .map(|name| Folder {
+            name: (*name).to_owned(),
+            path: PathBuf::from(name),
+            keywords: Vec::new(),
+        })
+        .collect();
+    let clues = Clues {
+        name: FILE.to_owned(),
+        size: 48_000,
+        ..Clues::default()
+    };
+
+    let asked = std::time::Instant::now();
+    let guessed = guess::ask(&model, &clues, &folders).map_err(|error| why(&error))?;
+    let took = asked.elapsed().as_secs_f32();
+    Ok(match guessed {
+        Some(guessed) => format!(
+            "\"{FILE}\": {}, {}. {took:.1} s.",
+            guessed.path.display(),
+            if guessed.sure { "sure" } else { "not sure" }
+        ),
+        None => format!("\"{FILE}\": no folder. {took:.1} s."),
+    })
+}
+
 /// The page as it is now, with whether Shelf may post notifications.
 fn page(app: &AppHandle) -> Page {
     let mut page = super::with_where(app, setup::read);
@@ -183,8 +246,13 @@ fn change(app: &AppHandle, change: impl FnOnce(&Where) -> Result<(), String>) ->
 /// Does something with Sift and gives the result, or an error when the module does not run.
 fn with_sift<T>(app: &AppHandle, action: impl FnOnce(&mut Sift) -> Result<T, String>) -> Result<T, String> {
     let Some(state) = app.try_state::<SiftState>() else {
-        return Err(format!("The {} module is off.", MODULE.name));
+        return Err(off());
     };
     let mut sift = state.lock().unwrap();
     action(&mut sift)
+}
+
+/// What a command answers when the module does not run.
+fn off() -> String {
+    format!("The {} module is off.", MODULE.name)
 }

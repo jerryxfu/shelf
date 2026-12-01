@@ -1,5 +1,5 @@
-import {type CSSProperties, useLayoutEffect, useRef, useState} from "react";
-import {ArrowRight, Check, ChevronDown, EyeOff, LoaderCircle, Search, X} from "lucide-react";
+import {type CSSProperties, useEffect, useLayoutEffect, useRef, useState} from "react";
+import {ArrowRight, Check, ChevronDown, EyeOff, LoaderCircle, Search, Sparkle, X} from "lucide-react";
 
 import type {Choice, SiftFile} from "./api.ts";
 import Preview from "./Preview.tsx";
@@ -44,23 +44,44 @@ type CardProps = {
     note?: string;
     onOpen(open: boolean): void;
     onFile(folder: Choice): void;
+    /** There when the line says that a file of the same name is in the way: moves this one next to it. */
+    onKeepBoth?(): void;
     /** Skip, or Hide for an older download. */
     onAside(): void;
     onShow(): void;
 };
 
 /** A file that waits: its picture, its name, what it is, and the folders it can go to. */
-export function FileCard({file, older, open, busy, note, onOpen, onFile, onAside, onShow}: CardProps) {
+export function FileCard({file, older, open, busy, note, onOpen, onFile, onKeepBoth, onAside, onShow}: CardProps) {
     const meta = [kindOf(file.name), formatSize(file.size), whenOf(file.arrived)].filter(Boolean).join(" · ");
+    // The folders as they are drawn. When a model answers, its folder moves to the front: not under the pointer,
+    // where a click was about to land on another folder. The new order waits until the pointer has left the card.
+    const [choices, setChoices] = useState(file.choices);
+    const pointerOver = useRef(false);
+    useEffect(() => {
+        setChoices((drawn) => (pointerOver.current && !sameOrder(drawn, file.choices) ? drawn : file.choices));
+    }, [file.choices]);
+    const pointer = (over: boolean) => {
+        pointerOver.current = over;
+        if (!over) setChoices(file.choices);
+    };
 
     return (
         <li>
-            <div className="sift_card">
+            <div className="sift_card" onPointerEnter={() => pointer(true)} onPointerLeave={() => pointer(false)}>
                 <div className="sift_head">
                     <Preview name={file.name} arrived={file.arrived}/>
                     <span className="sift_text">
                         <span className="sift_name" title={file.path}>{file.name}</span>
-                        <span className="sift_meta">{meta}</span>
+                        <span className="sift_meta">
+                            {meta}
+                            {file.asking && (
+                                <span className="sift_asking" role="img" aria-label="Asking the model"
+                                      title="Asking the model">
+                                    <Sparkle size={10} aria-hidden/>
+                                </span>
+                            )}
+                        </span>
                     </span>
                     {older ? (
                         <button className="panel_button" onClick={onAside} aria-label={`Hide ${file.name}`}
@@ -78,12 +99,34 @@ export function FileCard({file, older, open, busy, note, onOpen, onFile, onAside
                         <Search size={13} aria-hidden/>
                     </button>
                 </div>
-                <Folders name={file.name} choices={file.choices} open={open} busy={busy} onOpen={onOpen}
+                <Folders name={file.name} choices={choices} open={open} busy={busy} onOpen={onOpen}
                          onFile={onFile}/>
             </div>
-            {note && <p className="sift_note">{note}</p>}
+            {note && (
+                <p className="sift_note">
+                    {note}
+                    {onKeepBoth && (
+                        <button className="sift_chip sift_chip--plain" onClick={onKeepBoth}
+                                title="Move it anyway, with a number added to its name">
+                            Keep both
+                        </button>
+                    )}
+                </p>
+            )}
         </li>
     );
+}
+
+/** Whether two lists offer the same folders in the same order. */
+function sameOrder(a: Choice[], b: Choice[]): boolean {
+    return a.length === b.length && a.every((folder, index) => folder.path === b[index]?.path);
+}
+
+/** What a folder's button says when the pointer rests on it. For a model's guess, the model's reason comes first. */
+function tipOf(folder: Choice): string {
+    const move = `Move to ${folder.path}`;
+    if (!folder.model) return move;
+    return `${folder.model.sure ? "The model" : "The model, not sure"}: ${folder.model.reason}\n${move}`;
 }
 
 type FoldersProps = {
@@ -97,7 +140,8 @@ type FoldersProps = {
 };
 
 /**
- * The folder buttons, best guess first. Only the first row shows. The button at its end says how many more there
+ * The folder buttons, best guess first. A folder the file's name names has its dot, tinted and ringed. A folder a
+ * model guessed has a sparkle in the dot's place: tinted and ringed when the model is sure. Only the first row shows. The button at its end says how many more there
  * are, and unfolds them.
  */
 function Folders({name, choices, open, busy, onOpen, onFile}: FoldersProps) {
@@ -116,12 +160,15 @@ function Folders({name, choices, open, busy, onOpen, onFile}: FoldersProps) {
         <div className={open ? "sift_folders sift_folders--open" : "sift_folders"}>
             <div className="sift_chips" ref={row}>
                 {choices.map((folder) => (
-                    <button key={folder.path} className={folder.named ? "sift_chip sift_chip--named" : "sift_chip"}
+                    <button key={folder.path}
+                            className={folder.named || folder.model?.sure ? "sift_chip sift_chip--named" : "sift_chip"}
                             style={{"--folder": colourOf(folder)} as CSSProperties}
-                            onClick={() => onFile(folder)} title={`Move to ${folder.path}`}>
+                            onClick={() => onFile(folder)} title={tipOf(folder)}>
                         {busy === folder.path
                             ? <LoaderCircle className="sift_busy spinning" size={11} strokeWidth={2.5} aria-hidden/>
-                            : <span className="sift_dot"/>}
+                            : folder.model
+                                ? <Sparkle className="sift_spark" size={11} aria-label="The model's guess"/>
+                                : <span className="sift_dot"/>}
                         {folder.name}
                     </button>
                 ))}

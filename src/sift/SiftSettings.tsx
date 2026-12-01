@@ -4,7 +4,8 @@ import {Folder, Plus, TriangleAlert} from "lucide-react";
 
 import "./SiftSettings.scss";
 import {
-    addFolders, type FolderCard as Card, readSetup, saveFolders, setHideDays, setNotify, setWatched, type SiftSetup,
+    addFolders, type FolderCard as Card, readSetup, saveFolders, setAutoMove, setHideDays, setNotify, setWatched,
+    type SiftSetup,
 } from "./api.ts";
 import FolderCard from "./FolderCard.tsx";
 import {isMac} from "../platform.ts";
@@ -234,7 +235,7 @@ export default function SiftSettings({looks, onChanged}: Props) {
         return (
             <>
                 <Title>Sift</Title>
-                <Problem text={setup.problem}/>
+                <Problem text={setup.problem} onReset={read}/>
             </>
         );
     }
@@ -264,7 +265,7 @@ export default function SiftSettings({looks, onChanged}: Props) {
     return (
         <>
             <Title>Sift</Title>
-            <Section title="Folders" aside={`${buttons} button${buttons === 1 ? "" : "s"}, in this order`}>
+            <Section title="Folders" aside={`${buttons} destination${buttons === 1 ? "" : "s"}`}>
                 <button className="set_btn" onClick={() => pick((folder) => addFolders([folder]))}>
                     <Plus size={12} aria-hidden/>
                     Add folder…
@@ -272,7 +273,7 @@ export default function SiftSettings({looks, onChanged}: Props) {
             </Section>
             <ul className={over === "list" ? "folder_list set_drop--over" : "folder_list"} ref={list}
                 data-drop="list">
-                {setup.cards.length === 0 && <li className="folder_empty">No folder yet. Drop one here, or use Add folder…</li>}
+                {setup.cards.length === 0 && <li className="folder_empty">No folder yet. Drag one here or use Add folder…</li>}
                 {setup.cards.map((card, index) => (
                     <FolderCard key={card.path} card={card} place={places[index] ?? 0} first={index === 0}
                                 last={index === setup.cards.length - 1} held={held === card.path}
@@ -285,7 +286,7 @@ export default function SiftSettings({looks, onChanged}: Props) {
             </ul>
             {note && <p className="set_note">{note}</p>}
             <p className="set_hint">
-                Drop a folder on the list to add it. A file with a keyword in its name is offered that folder first.
+                A file with a keyword in its name is offered that folder first.
             </p>
 
             <Section title="Watched folder"/>
@@ -316,17 +317,28 @@ export default function SiftSettings({looks, onChanged}: Props) {
                     <div className="set_card">
                         <div className="set_line">
                             <span className="set_text">
-                                <span>Tell me when Sift has a guess</span>
-                                <small>A notification with a Move button, while the panel is closed.</small>
+                                <span>Notify me when a download has a guess</span>
+                                <small>A notification with a Move button.</small>
                             </span>
-                            <Switch on={setup.notify} label="Tell me when Sift has a guess"
+                            <Switch on={setup.notify} label="Notify me when a download has a guess"
                                     onChange={(on) => settle(setNotify(on))}/>
                         </div>
+                        {/* Only with the notification: it is what says where the file went. */}
+                        {setup.notify && (
+                            <div className="set_line">
+                                <span className="set_text">
+                                    <span>Move the download when the guess is sure</span>
+                                    <small>The notification then has an Undo button.</small>
+                                </span>
+                                <Switch on={setup.autoMove} label="Move the download when the guess is sure"
+                                        onChange={(on) => settle(setAutoMove(on))}/>
+                            </div>
+                        )}
                         {setup.notify && setup.mayNotify === "denied" && (
                             <div className="set_line set_line--note set_line--warn">
                                 <span className="set_text">
-                                    macOS does not let Shelf send notifications. Allow it in System Settings, under
-                                    Notifications.
+                                    Shelf does not have permission to send notifications. Allow it in System
+                                    Settings, under Notifications.
                                 </span>
                             </div>
                         )}

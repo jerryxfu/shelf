@@ -35,8 +35,8 @@ const LOG_CLEARED: &str = "log-cleared";
 /// Sent to the settings window when it is already open and is asked for again with a page to show.
 const PAGE: &str = "settings-page";
 
-/// Opens the window, or brings it to the front when it is open. `page` is the page to show: "general", "sift" or
-/// "storage". Without one, it is the page that showed last.
+/// Opens the window, or brings it to the front when it is open. `page` is the page to show: "general", "sift", "ai"
+/// or "storage". Without one, it is the page that showed last.
 ///
 /// Not to be called on the main thread: on Windows, making a window there can lock the app.
 pub fn open(app: &AppHandle, page: Option<&str>) {
@@ -258,8 +258,8 @@ pub fn storage_files(app: AppHandle) -> Storage {
     }
 }
 
-/// Clears one of Shelf's own files: the action log, or Sift's list of files put aside. The page has shown what that
-/// does first.
+/// Clears one of Shelf's own files: the action log, or Sift's list of files put aside. For the settings file, resets
+/// the settings: the file is kept under another name. The page has shown what that does first.
 #[tauri::command(async)]
 pub fn storage_clear(app: AppHandle, file: String) -> Result<Storage, String> {
     let cleared = if file == log::FILE {
@@ -268,12 +268,18 @@ pub fn storage_clear(app: AppHandle, file: String) -> Result<Storage, String> {
         cleared
     } else if file == sift::STORED_FILE {
         sift::clear_stored(&app)
+    } else if file == settings::FILE {
+        let reset = settings::reset(data(&app));
+        // Sift goes by the settings as they are now, with no restart.
+        sift::reload(&app);
+        reset
     } else {
         return Err(format!("{file} is not a file Shelf clears."));
     };
     // The panel looks at its lists again: files put aside are back.
     let _ = app.emit(CHANGED, ());
-    cleared.map_err(|error| format!("Shelf could not clear {file}: {error}"))?;
+    let verb = if file == settings::FILE { "reset" } else { "clear" };
+    cleared.map_err(|error| format!("Shelf could not {verb} {file}: {error}"))?;
     Ok(storage_files(app))
 }
 

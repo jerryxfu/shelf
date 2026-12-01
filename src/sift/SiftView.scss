@@ -234,6 +234,31 @@ $room: calc(100vh - #{$header});
     background: var(--folder);
 }
 
+// A folder a model guessed: a sparkle in the dot's place, in the folder's colour.
+.sift_spark {
+    flex: none;
+    margin: 0 -1.5px;
+    color: var(--folder);
+}
+
+// While a model is asked about the file: a sparkle after the time, breathing.
+.sift_asking {
+    display: inline-block;
+    margin-left: 5px;
+    vertical-align: -1px;
+    animation: sift-breathe 1.2s ease-in-out infinite;
+
+    @media (prefers-reduced-motion: reduce) {
+        animation: none;
+    }
+}
+
+@keyframes sift-breathe {
+    50% {
+        opacity: 0.25;
+    }
+}
+
 // The spinner in the dot's place while the file is being moved. It only shows when the move takes a moment: most
 // take none, and a spinner that flashes says nothing.
 .sift_busy {
@@ -326,6 +351,13 @@ $room: calc(100vh - #{$header});
     padding: 0 6px 0 10px;
     color: var(--warn);
     font-size: 12px;
+
+    // The button a line can end with: Keep both.
+    .sift_chip {
+        margin-left: 6px;
+        color: var(--text);
+        vertical-align: middle;
+    }
 
     &--sheet {
         margin: 7px 0 0;

@@ -30,7 +30,7 @@ use tauri::{App, AppHandle, Manager};
 
 use crate::{
     log::ActionLog,
-    modules::{System, shelf, sift},
+    modules::{System, ai, shelf, sift},
     settings::{Loaded, Settings},
 };
 
@@ -66,6 +66,7 @@ pub fn run() {
             shelf::commands::shelf_remove,
             sift::commands::sift_list,
             sift::commands::sift_file,
+            sift::commands::sift_filed_unseen,
             sift::commands::sift_undo,
             sift::commands::sift_skip,
             sift::commands::sift_unskip,
@@ -81,6 +82,12 @@ pub fn run() {
             sift::commands::sift_set_watched,
             sift::commands::sift_set_hide_days,
             sift::commands::sift_set_notify,
+            sift::commands::sift_set_auto_move,
+            sift::commands::sift_try_model,
+            ai::commands::ai_settings,
+            ai::commands::ai_set_server,
+            ai::commands::ai_set_model,
+            ai::commands::ai_set_sift,
         ])
         .setup(|app| {
             // No Dock icon and no menu bar of its own: Shelf lives in the menu bar's icons. `Info.plist` says the
@@ -161,6 +168,10 @@ fn start_modules(app: &AppHandle, settings: &Settings, data: &Path, settings_pro
 
     if shelf::MODULE.runs(system, settings) {
         shelf::start(app);
+    }
+    // Before Sift, which asks it for a model at its first look.
+    if ai::MODULE.runs(system, settings) {
+        ai::start(app);
     }
     if sift::MODULE.runs(system, settings) {
         sift::start(app, settings, data, settings_problem);

@@ -16,6 +16,13 @@ export type Choice = {
     place: number;
     /** Whether the file's name names the folder: by its name, or by one of its keywords. */
     named: boolean;
+    /** What a model said, when it guessed this folder for the file. Such a folder is the first of the choices. */
+    model?: {
+        /** Whether it said that the clues plainly point to the folder. */
+        sure: boolean;
+        /** Why, in a few words. */
+        reason: string;
+    };
 };
 
 /** A file that waits to be filed. */
@@ -28,6 +35,8 @@ export type SiftFile = {
     arrived: number;
     /** Every folder to file into, the ones named in the file's name first. */
     choices: Choice[];
+    /** Whether a model is being asked where the file goes. The core says "look again" when it has answered. */
+    asking: boolean;
 };
 
 /** A hidden file: one line, with no folders to offer. */
@@ -67,11 +76,40 @@ export const listFiles = () => invoke<Listing>("sift_list");
  */
 export const onFolderChanged = (heard: () => void) => on("sift-changed", heard);
 
+/** A file that was filed: what its filed line needs. */
+export type FiledFile = {
+    /** The id of the move in the log, for `undoFiling`. */
+    action: number;
+    name: string;
+    /** The name it has in the folder, when a number was added to keep it next to a file of the same name. */
+    renamed: string | null;
+    /** The folder it went to. */
+    folder: Choice;
+    /** When it had arrived, in milliseconds since 1970. */
+    arrived: number;
+};
+
+/** Why a file was not filed. `fileInto` rejects with it. */
+export type Refused = {
+    /** One plain line for the file's card. */
+    message: string;
+    /** Whether a file of the same name is in the way. The card then offers to keep both. */
+    inTheWay: boolean;
+};
+
 /**
- * Moves a file into a folder: the `path` of one of its choices. Answers with the id of the action in the log, for
- * `undoFiling`.
+ * Moves a file into a folder: the `path` of one of its choices. With `keepBoth`, a file of the same name in the
+ * folder is not in the way: this one gets a number in its name. Rejects with a `Refused`.
  */
-export const fileInto = (name: string, folder: string) => invoke<number>("sift_file", {name, folder});
+export const fileInto = (name: string, folder: string, keepBoth = false) => (
+    invoke<FiledFile>("sift_file", {name, folder, keepBoth})
+);
+
+/**
+ * The files filed away from the panel since this was last asked, as from a notification. The core hands each over
+ * once.
+ */
+export const takeFiled = () => invoke<FiledFile[]>("sift_filed_unseen");
 
 export const undoFiling = (action: number) => invoke<void>("sift_undo", {action});
 
@@ -147,6 +185,8 @@ export type SiftSetup = {
     hideDays: number;
     /** Whether a notification says so when a new file has a guess. */
     notify: boolean;
+    /** Whether a new file with a sure guess is moved without a click. It only counts with `notify`. */
+    autoMove: boolean;
     /** Whether Shelf may post notifications. "unavailable": this build cannot, or this system has none yet. */
     mayNotify: "allowed" | "notAsked" | "denied" | "unavailable" | null;
 };
@@ -166,3 +206,12 @@ export const setHideDays = (days: number) => inTurn(() => invoke<SiftSetup>("sif
 
 /** Sets whether a notification says so when a new file has a guess. Switched on, the system asks the person once. */
 export const setNotify = (on: boolean) => inTurn(() => invoke<SiftSetup>("sift_set_notify", {on}));
+
+/** Sets whether Sift moves a new file by itself when its guess is sure. A notification says where it went. */
+export const setAutoMove = (on: boolean) => inTurn(() => invoke<SiftSetup>("sift_set_auto_move", {on}));
+
+/**
+ * Asks the model the settings name where a made-up file goes, among made-up folders. Answers with one line: what the
+ * model said, and how long it took. Rejects with one line when no answer came.
+ */
+export const tryModel = () => invoke<string>("sift_try_model");

@@ -3,8 +3,8 @@ import {ChevronDown, ChevronUp} from "lucide-react";
 
 import "./SiftView.scss";
 import {
-    type Choice, fileInto, hideFile, hideOlder, type Listing, listFiles, onFolderChanged, showFile, showFiled,
-    type SiftFile, skipFile, undoFiling, unhideFiles, unskipFile,
+    type Choice, type FiledFile, fileInto, hideFile, hideOlder, type Listing, listFiles, onFolderChanged,
+    type Refused, showFile, showFiled, type SiftFile, skipFile, takeFiled, undoFiling, unhideFiles, unskipFile,
 } from "./api.ts";
 import Donut, {type Part} from "./Donut.tsx";
 import {colourOf, FileCard, FiledLine, HiddenLine, SkippedLine} from "./FileCard.tsx";
@@ -19,14 +19,7 @@ type Props = {
 };
 
 /** A file that was filed while the panel is open. It keeps a line, with Undo, until the panel closes. */
-type Filed = {
-    /** The id of the move in the core's action log, which is what Undo needs. */
-    action: number;
-    name: string;
-    /** The folder it went to. */
-    folder: Choice;
-    /** As for the file it was, so that its line stays at the same place. */
-    arrived: number;
+type Filed = FiledFile & {
     /** Whether it was one of the older downloads. */
     older: boolean;
 };
@@ -124,12 +117,19 @@ export default function SiftView({active, onCount}: Props) {
     const [hidByAll, setHidByAll] = useState<string[] | null>(null);
     // One plain line under a row when something went wrong, by the row's key.
     const [notes, setNotes] = useState<Record<string, string>>({});
+    // The files whose line says that a file of the same name is in the way, each with the folder that has it. Their
+    // line offers to keep both.
+    const [clashes, setClashes] = useState<Record<string, Choice>>({});
     const [sheetUp, setSheetUp] = useState(false);
     const lastLook = useRef(0);
 
     /** Asks the core to look at the folders again. */
     const look = useCallback(() => {
         const mine = ++lastLook.current;
+        // A file filed from a notification gets its filed line here, as if the panel had filed it.
+        takeFiled().then((moves) => {
+            if (moves.length > 0) setFiled((filed) => [...filed, ...moves.map((move) => ({...move, older: false}))]);
+        }, console.error);
         return listFiles()
             .catch((error: unknown): Listing => ({state: "stuck", message: String(error), hint: "", inSettings: false}))
             .then((answer) => {
@@ -170,8 +170,14 @@ export default function SiftView({active, onCount}: Props) {
         if (inSheet === 0) setSheetUp(false);
     }, [inSheet]);
 
-    /** Writes the line under a row, or takes it away with `null`. */
+    /** Writes the line under a row, or takes it away with `null`. Either way it no longer offers to keep both. */
     const note = (key: string, text: string | null) => {
+        setClashes((clashes) => {
+            if (!(key in clashes)) return clashes;
+            const next = {...clashes};
+            delete next[key];
+            return next;
+        });
         setNotes((notes) => {
             const next = {...notes};
             if (text === null) delete next[key];
@@ -194,11 +200,21 @@ export default function SiftView({active, onCount}: Props) {
     );
     const forget = (skip: Skipped) => setSkipped((skipped) => skipped.filter((other) => !same(other, skip)));
 
-    const file = ({name, arrived}: SiftFile, folder: Choice, wasOlder: boolean) => {
+    const file = ({name}: SiftFile, folder: Choice, wasOlder: boolean, keepBoth = false) => {
         setBusy({name, folder: folder.path});
-        void settle(name, fileInto(name, folder.path).then((action) => {
-            setFiled((filed) => [...filed, {action, name, folder, arrived, older: wasOlder}]);
-        })).then(() => setBusy(undefined));
+        let inTheWay = false;
+        const moving = fileInto(name, folder.path, keepBoth).then((done) => {
+            setFiled((filed) => [...filed, {...done, older: wasOlder}]);
+        }, (refused: Refused) => {
+            inTheWay = refused.inTheWay;
+            // The line for the card.
+            throw refused.message;
+        });
+        void settle(name, moving).then(() => {
+            // After the line is written: writing it takes the offer away.
+            if (inTheWay) setClashes((clashes) => ({...clashes, [name]: folder}));
+            setBusy(undefined);
+        });
     };
     const undo = (done: Filed) => {
         // The filed line goes only once the list is read again, so that the row never blinks away in between.
@@ -250,7 +266,7 @@ export default function SiftView({active, onCount}: Props) {
             if (entry.filed) {
                 const done = entry.filed;
                 return (
-                    <FiledLine key={entry.key} name={done.name} folder={done.folder}
+                    <FiledLine key={entry.key} name={done.renamed ?? done.name} folder={done.folder}
                                note={notes[entry.key]} onUndo={() => undo(done)}
                                onShow={() => showFiled(done.action).catch((error: unknown) => note(entry.key, String(error)))}/>
                 );
@@ -263,12 +279,14 @@ export default function SiftView({active, onCount}: Props) {
                 );
             }
             const waiting = entry.file;
+            const clash = clashes[entry.name];
             return (
                 <FileCard key={entry.key} file={waiting} older={olderOnes}
                           open={opened[entry.name] ?? false} note={notes[entry.key]}
                           busy={busy?.name === entry.name ? busy.folder : undefined}
                           onOpen={(open) => setOpened((opened) => ({...opened, [entry.name]: open}))}
                           onFile={(folder) => file(waiting, folder, olderOnes)}
+                          onKeepBoth={clash && (() => file(waiting, clash, olderOnes, true))}
                           onAside={() => (olderOnes ? void settle(entry.name, hideFile(entry.name)) : skip(waiting))}
                           onShow={() => showFile(entry.name).catch((error: unknown) => note(entry.name, String(error)))}/>
             );

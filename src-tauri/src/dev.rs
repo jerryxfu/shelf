@@ -32,7 +32,7 @@ use std::{io::BufRead, path::PathBuf};
 use tauri::{AppHandle, Listener, Manager};
 
 use crate::{
-    modules::{shelf, sift},
+    modules::{ai, shelf, sift},
     notify, panel, settings_window,
 };
 
@@ -60,9 +60,10 @@ fn run(app: &AppHandle, line: &str) {
         "hide" => panel::hide(app),
         "toggle" => panel::toggle(app),
         "state" => println!(
-            "[dev] {}\n[dev] {}\n[dev] {}\n[dev] {}\n[dev] menu says {:?}\n[dev] {}",
+            "[dev] {}\n[dev] {}\n[dev] ai module: {}\n[dev] {}\n[dev] {}\n[dev] menu says {:?}\n[dev] {}",
             shelf_state(app),
             sift_state(app),
+            if ai::is_running(app) { "runs" } else { "off" },
             state(app),
             settings_state(app),
             crate::tray::toggle_label(app),

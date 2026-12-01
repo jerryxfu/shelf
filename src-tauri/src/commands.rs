@@ -5,7 +5,7 @@ use tauri::{AppHandle, Manager};
 
 use crate::{
     DataDir,
-    modules::{self, Module, shelf, sift},
+    modules::{self, Module, ai, shelf, sift},
     panel,
     theme::{self, Theme},
 };
@@ -48,6 +48,7 @@ pub fn is_running(app: &AppHandle, module: &Module) -> bool {
     match module.id {
         id if id == shelf::MODULE.id => shelf::is_running(app),
         id if id == sift::MODULE.id => sift::is_running(app),
+        id if id == ai::MODULE.id => ai::is_running(app),
         _ => false,
     }
 }

@@ -10,8 +10,8 @@ use std::{
 
 use super::{config::Source, order};
 
-/// One folder a file can be filed into.
-#[derive(Debug, Clone, PartialEq)]
+/// One folder a file can be filed into. `Hash` lets a whole list of them be told from another by one number.
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub struct Folder {
     /// The name on its button.
     pub name: String,

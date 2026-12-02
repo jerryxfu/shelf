@@ -4,10 +4,12 @@ import {ChevronDown, ChevronUp} from "lucide-react";
 import "./SiftView.scss";
 import {
     type Choice, type FiledFile, fileInto, hideFile, hideOlder, type Listing, listFiles, onFolderChanged,
-    type Refused, showFile, showFiled, type SiftFile, skipFile, takeFiled, undoFiling, unhideFiles, unskipFile,
+    type Refused, seeFiles, showFile, showFiled, type SiftFile, skipFile, takeFiled, undoFiling, unhideFiles,
+    unskipFile,
 } from "./api.ts";
 import Donut, {type Part} from "./Donut.tsx";
 import {colourOf, FileCard, FiledLine, HiddenLine, SkippedLine} from "./FileCard.tsx";
+import {useInView} from "./inView.ts";
 import Shimmer from "../panel/Shimmer.tsx";
 import {onLogCleared, onSettingsChanged, openSettings} from "../settings/api.ts";
 
@@ -164,6 +166,23 @@ export default function SiftView({active, onCount}: Props) {
 
     useEffect(() => onCount(fresh.length), [fresh.length, onCount]);
 
+    // A model is asked about a file when its card is in view. The page only says which cards show, all of them in
+    // one call: the core knows what was asked, keeps the line, and says "look again" at each answer.
+    const cards = useRef<SiftFile[]>(NO_FILES);
+    const said = useRef("");
+    const {watch, again} = useInView(useCallback((inView: ReadonlySet<string>) => {
+        const wanted = cards.current.filter((file) => inView.has(file.name) && (file.ask || file.asking));
+        const names = wanted.map((file) => file.name);
+        // Said again when a card in view is newly worth asking about, and when a card that waits has left.
+        if (names.join("\n") === said.current && !wanted.some((file) => file.ask)) return;
+        said.current = names.join("\n");
+        seeFiles(names).catch(console.error);
+    }, []));
+    useEffect(() => {
+        cards.current = [...(ready?.fresh ?? NO_FILES), ...(ready?.older ?? NO_FILES)];
+        again();
+    }, [ready, again]);
+
     // With nothing left in it, the sheet goes down by itself.
     const inSheet = older.length + hidden.length + filed.filter((done) => done.older).length;
     useEffect(() => {
@@ -283,7 +302,7 @@ export default function SiftView({active, onCount}: Props) {
             return (
                 <FileCard key={entry.key} file={waiting} older={olderOnes}
                           open={opened[entry.name] ?? false} note={notes[entry.key]}
-                          busy={busy?.name === entry.name ? busy.folder : undefined}
+                          busy={busy?.name === entry.name ? busy.folder : undefined} watch={watch}
                           onOpen={(open) => setOpened((opened) => ({...opened, [entry.name]: open}))}
                           onFile={(folder) => file(waiting, folder, olderOnes)}
                           onKeepBoth={clash && (() => file(waiting, clash, olderOnes, true))}

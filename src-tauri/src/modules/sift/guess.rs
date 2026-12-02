@@ -4,6 +4,10 @@
 //! only pick a folder of the list, or 0 for none. Sift asks when a file's name names no folder by itself: `order.rs`
 //! is instant and free, and comes first.
 //!
+//! A small model is led there in steps, each a field of its answer, in this order: what the file is about, the
+//! subject that is, the folder, and whether it is sure. Left to pick the folder first, it goes by a word the file
+//! and a folder share: a phys-ed course plan, full of "physique", went to Physique.
+//!
 //! Plain Rust. Writing the question and reading the answer need no model. Only `ask` waits for one.
 
 use std::path::PathBuf;
@@ -13,18 +17,26 @@ use serde_json::{Value, json};
 use super::{clues::Clues, folders::Folder, order};
 use crate::modules::ai::{Model, Question, http};
 
-/// The most tokens an answer may take: a few words of reason, a number and a word.
+/// The most tokens an answer may take: a few words of reason, a subject, a number and a word.
 const MOST_TOKENS: u32 = 120;
 /// How long the reason may be, in letters.
 const REASON: usize = 120;
 
-/// What the model is told. Worded on three models, a small one among them, with 14 made-up file names: said this
-/// way, each got 13 or 14 right. "sure" needs its example, without which a small model says "maybe" to everything.
+/// What the model is told. Worded for the smallest model, Gemma 4 E4B, on 45 made-up files: 14 names, 13 files
+/// with their text, and 18 whose text has a word that means two things. Said this way it got 43 right and was
+/// never wrong and sure. A small model follows these words to the letter, and every one of them was tried:
+///
+/// - "subject" must be called that. Called "field", the model wrote "unknown" for an essay on Macbeth.
+/// - "unknown" must be allowed. Made to name a subject, the model made one up for `scan_0042.pdf`, and was sure.
+/// - "sure" needs its example, without which the model says "maybe" to everything.
 const TASK: &str = "You sort a downloaded file into one of a person's folders. Go by the file's name, its kind, \
     where it was downloaded from, and its text when given. Names may be in French or English.\n\
     - \"reason\": what the file is about, in English, in 8 words at most.\n\
-    - \"folder\": the number of the one folder that is about the file's subject. 0 when no folder is: most files \
-    belong in none, and a wrong folder is worse than none. Never pick a folder because its name is general.\n\
+    - \"subject\": the school subject or field it belongs to, in English, as \"physical education\" or \
+    \"personal finance\". \"unknown\" when the clues do not say.\n\
+    - \"folder\": the number of the one folder that is about the file's subject. 0 when no folder is, or when the \
+    subject is unknown: most files belong in none, and a wrong folder is worse than none. Never pick a folder \
+    because its name is general, or because it shares a word with the subject: its name must mean that subject.\n\
     - \"sure\": \"yes\" when a clue names the folder or a subject that belongs in it, as kinematics belongs in a \
     physics folder. \"maybe\" when you are guessing.";
 
@@ -74,16 +86,14 @@ pub fn question(clues: &Clues, folders: &[Folder]) -> Question {
     Question {
         task: TASK.to_owned(),
         about,
-        // The reason comes first: a model that has said why picks better than one that picks first.
-        shape: json!({
-            "type": "object",
-            "properties": {
-                "reason": { "type": "string" },
-                "folder": { "type": "integer" },
-                "sure": { "type": "string", "enum": ["yes", "maybe"] },
-            },
-            "required": ["reason", "folder", "sure"],
-        }),
+        // In the order of `TASK`: the model has said what the file is about, and which subject that is, before it
+        // picks a folder. The subject is only a step on the way: Sift does not read it.
+        fields: vec![
+            ("reason", json!({ "type": "string" })),
+            ("subject", json!({ "type": "string" })),
+            ("folder", json!({ "type": "integer" })),
+            ("sure", json!({ "type": "string", "enum": ["yes", "maybe"] })),
+        ],
         most_tokens: MOST_TOKENS,
     }
 }
@@ -175,6 +185,8 @@ mod tests {
              Folders:\n1. Chimie\n2. English (also: essay, anglais)\n3. Physique\n"
         );
         assert_eq!(question.most_tokens, 120);
+        let fields: Vec<&str> = question.fields.iter().map(|(name, _)| *name).collect();
+        assert_eq!(fields, ["reason", "subject", "folder", "sure"]);
 
         let notes = Clues {
             name: "notes".to_owned(),
@@ -213,7 +225,8 @@ mod tests {
 
         // No folder, a folder that is not on the list, and no answer at all.
         for none in [
-            r#"{"reason": "no clue", "folder": 0, "sure": "maybe"}"#,
+            r#"{"reason": "no clue", "subject": "unknown", "folder": 0, "sure": "maybe"}"#,
+            r#"{"reason": "no clue", "subject": "unknown", "folder": -1, "sure": "maybe"}"#,
             r#"{"reason": "made up", "folder": 4, "sure": "yes"}"#,
             r#"{"reason": "made up", "folder": "Histoire", "sure": "yes"}"#,
             r#"{"reason": "cut off", "fol"#,

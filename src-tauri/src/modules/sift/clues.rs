@@ -1,15 +1,23 @@
 //! What Sift knows about a file before it asks a model where it goes: its name, its size, where it was downloaded
-//! from, and how it starts when it is plain text.
+//! from, and the text it starts with.
 //!
-//! Nothing here asks anything: `guess.rs` writes the question. Only the start of a file is ever read, and only when
-//! its name ends as a text file's does. What is in a PDF or a Word file is not read yet.
+//! Nothing here asks anything: `guess.rs` writes the question. Only the start of a file is ever read. How it is read
+//! goes by the end of the file's name (`reader_for`): a text file as it is, a PDF and a Word file by the system's own
+//! readers, and any other file by the text the system recognises in a picture of its first page. Those three are in
+//! `inside.rs`, and are macOS only for now.
 
 use std::{fs::File, io::Read, path::Path};
 
-/// How much of a text file is read, in bytes.
-const START: usize = 4096;
-/// How much of it the model gets, in letters.
-const TEXT: usize = 1500;
+use super::inside;
+
+/// How much of a file's text the model gets, in letters: about the first page. An answer takes as long with 6,000
+/// letters as with none, so this is not about time: past the first page a text says little more about its subject.
+const TEXT: usize = 3000;
+/// How much of a text file is read, in bytes: enough for that many letters, whatever the letters.
+const START: usize = 4 * TEXT;
+/// How many letters and digits a text must have to count as one. A scanned PDF has a page and no text, and a photo
+/// may show a word or two: neither is a clue.
+const SAYS_SOMETHING: usize = 20;
 /// How long an address may be.
 const ADDRESS: usize = 200;
 
@@ -18,6 +26,9 @@ const TEXT_KINDS: &[&str] = &[
     "txt", "md", "csv", "tsv", "tex", "html", "htm", "json", "xml", "yaml", "yml", "srt", "py", "js", "ts", "java",
     "kt", "go", "rs", "c", "h", "cpp", "sql", "sh",
 ];
+
+/// How the name of a Word file, or one the system reads in the same way, ends.
+const WORD_KINDS: &[&str] = &["docx", "doc", "rtf", "odt"];
 
 /// What is known about a file.
 #[derive(Debug, Default, PartialEq)]
@@ -28,7 +39,7 @@ pub struct Clues {
     /// The addresses it was downloaded from, as the browser wrote them down: the file's own, then the page's. Empty
     /// when the browser wrote none, as in a private window.
     pub from: Vec<String>,
-    /// How it starts, for a text file.
+    /// The text it starts with, when it could be read.
     pub text: Option<String>,
 }
 
@@ -38,29 +49,68 @@ pub fn gather(path: &Path, name: &str, size: u64) -> Clues {
         name: name.to_owned(),
         size,
         from: downloaded_from(path),
-        text: is_text(name).then(|| start_of(path)).flatten(),
+        text: text_of(path, name),
     }
 }
 
-/// Whether a file's name ends as a text file's does.
-fn is_text(name: &str) -> bool {
-    let kind = Path::new(name)
-        .extension()
-        .map(|kind| kind.to_string_lossy().to_lowercase());
-    kind.is_some_and(|kind| TEXT_KINDS.contains(&kind.as_str()))
+/// A way to read the text of a file.
+#[derive(Debug, PartialEq)]
+enum Reader {
+    /// The file is text: its bytes are its letters.
+    Plain,
+    /// The system's reader for PDFs. A scan has no text, so its first page is read as a picture.
+    Pdf,
+    /// The system's reader for Word files.
+    Words,
+    /// The text the system recognises in a picture of the first page: for every other kind of file.
+    Picture,
 }
 
-/// How a text file starts. `None` when it cannot be read, is empty, or is not text after all.
-fn start_of(path: &Path) -> Option<String> {
+/// The way to read a file, by the end of its name.
+fn reader_for(name: &str) -> Reader {
+    let kind = Path::new(name)
+        .extension()
+        .map(|kind| kind.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    match kind.as_str() {
+        kind if TEXT_KINDS.contains(&kind) => Reader::Plain,
+        "pdf" => Reader::Pdf,
+        kind if WORD_KINDS.contains(&kind) => Reader::Words,
+        _ => Reader::Picture,
+    }
+}
+
+/// The text a file starts with. `None` when it cannot be read, or says nothing.
+fn text_of(path: &Path, name: &str) -> Option<String> {
+    let seen = || inside::seen(path).filter(|text| says_something(text));
+    let text = match reader_for(name) {
+        Reader::Plain => plain(path),
+        Reader::Pdf => (inside::pdf(path, TEXT).filter(|text| says_something(text))).or_else(seen),
+        Reader::Words => inside::words(path).or_else(seen),
+        Reader::Picture => seen(),
+    };
+    start(&text?)
+}
+
+/// The start of a text file. `None` when it cannot be read, or is not text after all.
+fn plain(path: &Path) -> Option<String> {
     let mut start = Vec::new();
     File::open(path).ok()?.take(START as u64).read_to_end(&mut start).ok()?;
     // A zero byte is the sign of a file that is not text, whatever its name says.
-    if start.contains(&0) {
-        return None;
-    }
-    let text: String = String::from_utf8_lossy(&start).chars().take(TEXT).collect();
-    let text = text.trim();
-    (!text.is_empty()).then(|| text.to_owned())
+    (!start.contains(&0)).then(|| String::from_utf8_lossy(&start).into_owned())
+}
+
+/// Whether a text is long enough to be a clue.
+fn says_something(text: &str) -> bool {
+    text.chars().filter(|letter| letter.is_alphanumeric()).count() >= SAYS_SOMETHING
+}
+
+/// The start of a text as the model gets it: without its empty lines and the space around each line, and cut to a
+/// length. `None` when nothing is left.
+fn start(text: &str) -> Option<String> {
+    let lines: Vec<&str> = (text.lines().map(str::trim)).filter(|line| !line.is_empty()).collect();
+    let text: String = lines.join("\n").chars().take(TEXT).collect();
+    (!text.is_empty()).then_some(text)
 }
 
 /// An address without what follows its `?`, which is often a key and never a clue, and cut to a length.
@@ -272,18 +322,80 @@ mod tests {
     fn only_the_start_of_a_text_file_is_read() {
         let scratch = Scratch::new("sift-clues");
         let notes = scratch.file("notes.TXT", &format!("  La Révolution française{}", "é".repeat(5000)));
-        let handout = scratch.file("handout.pdf", "%PDF-1.7 not read");
         let not_text = scratch.file("odd.txt", "a\0b");
 
         let clues = gather(&notes, "notes.TXT", 9);
         assert_eq!(clues.name, "notes.TXT");
         let text = clues.text.unwrap();
         assert!(text.starts_with("La Révolution française"));
-        assert!(text.chars().count() <= TEXT);
+        assert_eq!(text.chars().count(), TEXT);
 
-        assert_eq!(gather(&handout, "handout.pdf", 9).text, None);
         assert_eq!(gather(&not_text, "odd.txt", 3).text, None);
         // No browser wrote where these came from.
         assert!(clues.from.is_empty());
+    }
+
+    #[test]
+    fn the_way_a_file_is_read_goes_by_the_end_of_its_name() {
+        assert_eq!(reader_for("notes.md"), Reader::Plain);
+        assert_eq!(reader_for("Lab 5.PDF"), Reader::Pdf);
+        for word in ["essay.docx", "old.doc", "letter.rtf", "cours.odt"] {
+            assert_eq!(reader_for(word), Reader::Words, "{word}");
+        }
+        // Every other kind: the system may still draw its first page.
+        for other in ["slides.pptx", "IMG_2291.png", "installer.dmg", "no ending"] {
+            assert_eq!(reader_for(other), Reader::Picture, "{other}");
+        }
+    }
+
+    #[test]
+    fn a_text_is_given_without_its_empty_lines_and_only_when_it_says_something() {
+        assert_eq!(
+            start("\n  Laboratoire 5  \r\n\n\n\tTitrage acide-base\n").as_deref(),
+            Some("Laboratoire 5\nTitrage acide-base")
+        );
+        assert_eq!(start(" \n\t\n"), None);
+
+        // A scan's empty page, and the two words on a photo, are no clue.
+        assert!(!says_something("\n \n"));
+        assert!(!says_something("STOP — 12"));
+        assert!(says_something("Devoir 4 : cinématique à deux dimensions"));
+    }
+
+    /// A PDF with one page that says "Chimie 202 - Laboratoire 5: titrage acide-base", made by hand: the smallest
+    /// file PDFKit reads.
+    #[cfg(target_os = "macos")]
+    const SMALL_PDF: &str = "%PDF-1.4\n\
+        1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n\
+        2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n\
+        3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R\
+        /Resources<</Font<</F1 5 0 R>>>>>>endobj\n\
+        4 0 obj<</Length 74>>stream\n\
+        BT /F1 18 Tf 72 700 Td (Chimie 202 - Laboratoire 5: titrage acide-base) Tj ET\n\
+        endstream endobj\n\
+        5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\n\
+        trailer<</Root 1 0 R>>\n";
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_pdf_and_a_word_file_are_read_by_the_system() {
+        let scratch = Scratch::new("sift-clues-inside");
+        let handout = scratch.file("scan_0042.pdf", SMALL_PDF);
+        let essay = scratch.file(
+            "Document1.rtf",
+            "{\\rtf1\\ansi Ambition and guilt in Macbeth\\par An essay for English.}",
+        );
+        let broken = scratch.file("broken.pdf", "%PDF-1.7 and nothing else");
+
+        assert_eq!(
+            gather(&handout, "scan_0042.pdf", 9).text.as_deref(),
+            Some("Chimie 202 - Laboratoire 5: titrage acide-base")
+        );
+        assert_eq!(
+            gather(&essay, "Document1.rtf", 9).text.as_deref(),
+            Some("Ambition and guilt in Macbeth\nAn essay for English.")
+        );
+        // A file that only looks like a PDF gives no text, and no crash.
+        assert_eq!(gather(&broken, "broken.pdf", 9).text, None);
     }
 }

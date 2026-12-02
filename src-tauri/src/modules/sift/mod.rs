@@ -6,18 +6,23 @@
 //! - `waiting.rs` lists the files that wait to be filed.
 //! - `watch.rs` watches the watched folder, and says when something in it changed.
 //! - `aside.rs` remembers the files the person put aside: skipped, or hidden for a while.
-//! - `clues.rs` gathers what is known about a file, and `guess.rs` asks a model where it goes.
+//! - `clues.rs` gathers what is known about a file, `inside.rs` reads the text in it, and `guess.rs` asks a model
+//!   where it goes.
 //! - `announce.rs` decides what a notification says about new files, and remembers the ones posted.
-//! - `filing.rs` files one, through the action log, so that it can be undone.
+//! - `filing.rs` files one, through the action log, so that it can be undone, and counts from the log how often a
+//!   model's guess was right.
 //! - `listing.rs` puts those together: what the view shows, and what its buttons do.
 //! - `setup.rs` is Sift's page of the settings window: what it shows, and what its controls change.
 //! - `commands.rs` is what the interface may ask.
 //!
 //! All but the last are plain Rust. This file says what the module is, starts it, and joins it to the core.
 //!
-//! Sift guesses from a file's name first. When the name names no folder and the AI module runs, it asks a model,
-//! away from every other thread, and the answer shows when it comes. With no model Sift works as without the
-//! module: it offers the folders, and the person picks one.
+//! Sift guesses from a file's name first. When the name names no folder and the AI module runs, it asks a model:
+//! about a file that just arrived, and about any other when its card comes into view. The files to ask about wait
+//! in one line (`listing.rs`), and one worker, on a thread of its own, asks about them one after the other. The
+//! answer shows when it comes, and counts for the folders the model picked from: after a change of the folders or
+//! of their keywords, the file is asked about again. With no model Sift works as without the module: it offers
+//! the folders, and the person picks one.
 //!
 //! Sift looks at the folders when the interface asks. While it runs it also watches the watched folder, and tells
 //! the interface when to ask again. With the panel closed, a dot on the tray icon says that a new file waits, and
@@ -56,6 +61,7 @@ mod config;
 mod filing;
 mod folders;
 mod guess;
+mod inside;
 mod listing;
 mod order;
 mod setup;
@@ -123,22 +129,30 @@ pub fn start(app: &AppHandle, settings: &Settings, data: &Path, settings_problem
 /// settings. Only a change in the watched folder is news. Call it away from the main thread. Does nothing when the
 /// module does not run.
 fn look(app: &AppHandle, announce: bool) {
-    let Some(sift) = app.try_state::<SiftState>() else {
-        return;
-    };
-    let listing = sift.lock().unwrap().list(SystemTime::now());
-    looked(app, &listing, announce);
+    if let Some(listing) = list(app) {
+        looked(app, &listing, announce);
+    }
+}
+
+/// What is in the watched folder now, with the model to ask as the settings name it now. `None` when the module
+/// does not run.
+fn list(app: &AppHandle) -> Option<Listing> {
+    let sift = app.try_state::<SiftState>()?;
+    let model = ai::for_sift(app);
+    let mut sift = sift.lock().unwrap();
+    sift.asks(model);
+    Some(sift.list(SystemTime::now()))
 }
 
 /// What follows every look, Sift's own or one the interface asked for: the dot on the tray icon, the notifications
-/// that no longer mean anything taken away, a model asked about the new files whose name gives no guess, and, with
-/// `announce`, a notification about the files that just arrived, if one of them has a guess.
+/// that no longer mean anything taken away, and, with `announce`, the files that just arrived: a model is asked
+/// about the ones whose name gives no guess, and a notification says so if one of them has a guess.
 fn looked(app: &AppHandle, listing: &Listing, announce: bool) {
     tray::mark(app, listing.has_new());
     let Listing::Ready { fresh, .. } = listing else {
         return;
     };
-    let Some(told) = app.try_state::<ToldState>() else {
+    let (Some(sift), Some(told)) = (app.try_state::<SiftState>(), app.try_state::<ToldState>()) else {
         return;
     };
     let arrived = {
@@ -149,58 +163,97 @@ fn looked(app: &AppHandle, listing: &Listing, announce: bool) {
         arrived
     };
     // Only what just arrived is news, and only after a change in the watched folder.
-    let news = if announce { arrived } else { Vec::new() };
-    ask_model(app, fresh, news.iter().map(|row| row.key()).collect());
-    tell(app, &news);
+    if !announce || arrived.is_empty() {
+        return;
+    }
+    // Asked about at once, with the panel closed too: the notification needs the answer.
+    let joined = sift.lock().unwrap().arrived(&arrived, SystemTime::now());
+    if joined {
+        ask(app);
+    }
+    tell(app, &arrived);
 }
 
-/// Asks a model where the new files go whose name gives no guess, on a thread of its own: an answer takes about a
-/// second, and the first one much longer when the server has to load the model. Every window is told to look again
-/// after each answer. `news` are the files that just arrived: what the model is sure of is announced for those.
-///
-/// Does nothing when the AI module does not run, or has Sift switched off. With no server running, each question
-/// is refused at once and nothing shows.
-fn ask_model(app: &AppHandle, fresh: &[Row], news: Vec<Key>) {
+/// Takes the cards that are in view on the page, by the names of their files. A model is asked about the ones
+/// worth asking about, before any other file. Does nothing when the module does not run.
+pub(super) fn in_view(app: &AppHandle, names: &[String]) {
     let Some(sift) = app.try_state::<SiftState>() else {
         return;
     };
-    let Some(model) = ai::for_sift(app) else {
-        return;
+    let model = ai::for_sift(app);
+    let joined = {
+        let mut sift = sift.lock().unwrap();
+        sift.asks(model);
+        sift.in_view(names, SystemTime::now())
     };
-    let Some(ask) = (sift.lock().unwrap()).next_to_ask(fresh, &model, SystemTime::now()) else {
-        return;
-    };
-    let app = app.clone();
-    thread::spawn(move || {
-        let sift = app.state::<SiftState>();
-        // Once a question got no answer, the others of this round are not sent: each would wait as long.
-        let mut silent = false;
-        let mut asked = Vec::new();
-        for file in ask.files {
-            let answer = if silent {
-                Err(())
-            } else {
-                let clues = clues::gather(&file.path, &file.name, file.size);
-                guess::ask(&model, &clues, &ask.folders).map_err(|error| {
-                    eprintln!("the model gave no answer about {}: {error}", file.name);
-                    silent = true;
-                })
-            };
-            (sift.lock().unwrap()).answered(file.key.clone(), answer, &model, SystemTime::now());
-            asked.push(file.key);
-            let _ = app.emit(CHANGED, ());
-        }
+    if joined {
+        ask(app);
+    }
+}
 
-        let told: Vec<Key> = asked.into_iter().filter(|key| news.contains(key)).collect();
-        if told.is_empty() {
-            return;
+/// Files joined the line of those to ask a model about: every window is told to look again, so that their cards
+/// say so, and the worker is started unless it is at work already.
+fn ask(app: &AppHandle) {
+    let _ = app.emit(CHANGED, ());
+    let Some(sift) = app.try_state::<SiftState>() else {
+        return;
+    };
+    if sift.lock().unwrap().needs_worker() {
+        let app = app.clone();
+        thread::spawn(move || work(&app));
+    }
+}
+
+/// The worker: asks a model about the files of the line, one after the other, until none is left. There is only
+/// ever one, so the server gets one question at a time. An answer takes about a second, and the first one much
+/// longer when the server has to load the model. Every window is told to look again after each answer. What the
+/// model is sure of is announced for the files that just arrived, together once the last of them has its answer.
+///
+/// With no server running, the first question is refused at once, the files that wait are not asked about, and
+/// nothing shows.
+fn work(app: &AppHandle) {
+    let sift = app.state::<SiftState>();
+    // The files that just arrived and have their answer, not announced yet.
+    let mut news: Vec<Key> = Vec::new();
+    loop {
+        // The settings are read before each question: the module may have been switched off meanwhile.
+        let model = ai::for_sift(app);
+        let next = {
+            let mut sift = sift.lock().unwrap();
+            sift.asks(model);
+            sift.next_to_ask()
+        };
+        let Some(file) = next else {
+            break;
+        };
+        let clues = clues::gather(&file.path, &file.name, file.size);
+        let answer = guess::ask(&file.model, &clues, &file.folders)
+            .map_err(|error| eprintln!("the model gave no answer about {}: {error}", file.name));
+        let more_news = {
+            let mut sift = sift.lock().unwrap();
+            sift.answered(file.key.clone(), answer, &file.folders, &file.model, SystemTime::now());
+            sift.news_waits()
+        };
+        let _ = app.emit(CHANGED, ());
+        if file.news {
+            news.push(file.key);
         }
-        let listing = sift.lock().unwrap().list(SystemTime::now());
-        if let Listing::Ready { fresh, .. } = &listing {
-            let rows: Vec<&Row> = fresh.iter().filter(|row| told.contains(&row.key())).collect();
-            tell(&app, &rows);
+        if !more_news {
+            tell_answers(app, &std::mem::take(&mut news));
         }
-    });
+    }
+    tell_answers(app, &news);
+}
+
+/// Says what a model answered about these files, which just arrived: see `tell`.
+fn tell_answers(app: &AppHandle, news: &[Key]) {
+    if news.is_empty() {
+        return;
+    }
+    if let Some(Listing::Ready { fresh, .. }) = &list(app) {
+        let rows: Vec<&Row> = fresh.iter().filter(|row| news.contains(&row.key())).collect();
+        tell(app, &rows);
+    }
 }
 
 /// Says what there is to say about these files, which just arrived: a notification, if one of them has a guess.

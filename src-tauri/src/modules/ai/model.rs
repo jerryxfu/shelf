@@ -9,7 +9,8 @@
 
 use std::time::Duration;
 
-use serde_json::{Value, json};
+use serde::{Serialize, Serializer};
+use serde_json::Value;
 
 use super::http::{self, Error};
 
@@ -37,8 +38,10 @@ pub struct Question {
     pub task: String,
     /// What this question is about.
     pub about: String,
-    /// The shape of the answer, as a JSON schema.
-    pub shape: Value,
+    /// The fields of the answer, in the order the model is to write them: each one's name, and what it may be, as
+    /// a JSON schema. The order counts: a model writes its answer from left to right, so what it wrote first is
+    /// what it goes by for the rest.
+    pub fields: Vec<(&'static str, Value)>,
     /// The most tokens the answer may take. A token is about three quarters of a word.
     pub most_tokens: u32,
 }
@@ -52,7 +55,7 @@ impl Model {
             http::send(
                 &model.server,
                 "/v1/chat/completions",
-                Some(&model.request(question).to_string()),
+                Some(&model.request(question)),
                 ANSWER_WAIT,
             )
         };
@@ -73,26 +76,92 @@ impl Model {
         said(&answer)
     }
 
-    /// The request for a question.
-    fn request(&self, question: &Question) -> Value {
-        let mut request = json!({
-            "messages": [
-                { "role": "system", "content": question.task },
-                { "role": "user", "content": question.about },
+    /// The request for a question, as the JSON text to send.
+    fn request(&self, question: &Question) -> String {
+        let request = Request {
+            model: (!self.name.is_empty()).then_some(&self.name),
+            messages: [
+                Message {
+                    role: "system",
+                    content: &question.task,
+                },
+                Message {
+                    role: "user",
+                    content: &question.about,
+                },
             ],
-            "max_tokens": question.most_tokens,
+            max_tokens: question.most_tokens,
             // The same answer every time for the same question.
-            "temperature": 0,
-            "response_format": {
-                "type": "json_schema",
-                "json_schema": { "name": "answer", "strict": true, "schema": question.shape },
+            temperature: 0,
+            response_format: Format {
+                kind: "json_schema",
+                json_schema: Shape {
+                    name: "answer",
+                    strict: true,
+                    schema: Schema {
+                        kind: "object",
+                        properties: InOrder(&question.fields),
+                        required: question.fields.iter().map(|(name, _)| *name).collect(),
+                    },
+                },
             },
-            "ttl": KEEP_LOADED,
-        });
-        if !self.name.is_empty() {
-            request["model"] = json!(self.name);
-        }
-        request
+            ttl: KEEP_LOADED,
+        };
+        // These types are made of texts and numbers only, which can always be written as JSON.
+        serde_json::to_string(&request).expect("a request can be written as JSON")
+    }
+}
+
+// The request, piece by piece, as the OpenAI chat protocol names them. `Serialize` writes each as JSON. They are
+// written out as types, and not with `json!`, for one reason: `json!` sorts the names in a JSON object by the
+// alphabet, and the fields of the answer must stay in the order the question gives them.
+
+#[derive(Serialize)]
+struct Request<'a> {
+    /// Left out when no model is named: the server then picks.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    model: Option<&'a String>,
+    messages: [Message<'a>; 2],
+    max_tokens: u32,
+    temperature: u8,
+    response_format: Format<'a>,
+    ttl: u32,
+}
+
+#[derive(Serialize)]
+struct Message<'a> {
+    role: &'a str,
+    content: &'a str,
+}
+
+#[derive(Serialize)]
+struct Format<'a> {
+    #[serde(rename = "type")]
+    kind: &'a str,
+    json_schema: Shape<'a>,
+}
+
+#[derive(Serialize)]
+struct Shape<'a> {
+    name: &'a str,
+    strict: bool,
+    schema: Schema<'a>,
+}
+
+#[derive(Serialize)]
+struct Schema<'a> {
+    #[serde(rename = "type")]
+    kind: &'a str,
+    properties: InOrder<'a>,
+    required: Vec<&'a str>,
+}
+
+/// The fields of an answer, written as one JSON object in the order they are given.
+struct InOrder<'a>(&'a [(&'static str, Value)]);
+
+impl Serialize for InOrder<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_map(self.0.iter().map(|(name, kind)| (name, kind)))
     }
 }
 
@@ -131,6 +200,8 @@ pub fn models(server: &str) -> Result<Vec<String>, Error> {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::{
         super::http::tests::{ok, serve_once},
         *,
@@ -140,7 +211,10 @@ mod tests {
         Question {
             task: "Sort the file.".to_owned(),
             about: "File: lab.pdf".to_owned(),
-            shape: json!({ "type": "object" }),
+            fields: vec![
+                ("reason", json!({ "type": "string" })),
+                ("folder", json!({ "type": "integer" })),
+            ],
             most_tokens: 120,
         }
     }
@@ -161,14 +235,21 @@ mod tests {
         assert_eq!(body["messages"][0]["content"], "Sort the file.");
         assert_eq!(body["messages"][1]["content"], "File: lab.pdf");
         assert_eq!(body["max_tokens"], 120);
-        assert_eq!(body["response_format"]["json_schema"]["schema"]["type"], "object");
+        // The fields of the answer are in the question's order, not the alphabet's: the model is to say why
+        // before it picks.
+        assert!(
+            request.contains(
+                r#""schema":{"type":"object","properties":{"reason":{"type":"string"},"folder":{"type":"integer"}},"required":["reason","folder"]}"#
+            ),
+            "{request}"
+        );
 
         // With no name, none is sent: the server picks.
         let unnamed = Model {
             server: String::new(),
             name: String::new(),
         };
-        assert!(unnamed.request(&question()).get("model").is_none());
+        assert!(!unnamed.request(&question()).contains("\"model\""));
     }
 
     #[test]

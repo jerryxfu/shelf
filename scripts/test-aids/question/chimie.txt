@@ -1,0 +1,12 @@
+Laboratoire 5 : Titrage acide-base
+Chimie des solutions 202-NYB · Cégep · Automne 2026
+
+But. Déterminer la concentration d'une solution d'acide chlorhydrique (HCl) par titrage avec une solution étalon d'hydroxyde de sodium (NaOH) 0,100 mol/L, en utilisant la phénolphtaléine comme indicateur.
+
+Matériel. Burette de 50 mL, erlenmeyer de 250 mL, pipette jaugée de 25,00 mL, pH-mètre.
+
+Manipulations. 1. Rincer la burette avec la solution de NaOH. 2. Prélever 25,00 mL de la solution de HCl. 3. Ajouter trois gouttes d'indicateur. 4. Titrer jusqu'au point de virage rose pâle persistant.
+
+Calculs. Au point d'équivalence, n(HCl) = n(NaOH). Calculer la concentration molaire de l'acide et l'incertitude.
+
+Page 2. Tableau des résultats et questions.

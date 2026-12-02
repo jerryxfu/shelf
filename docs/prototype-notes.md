@@ -7,6 +7,16 @@ The day-by-day record of what was built and checked, from 25 to 29 Nov 2026, was
 
 All of it was built and measured on a MacBook Pro M5 Pro with macOS 27.2.
 
+## Picking it up again
+
+The project went on stand-by on 1 Dec 2026, in a state that works on macOS.
+
+1. Read the README's status and its [Parked](../README.md#parked) list: what works, and what was left for later.
+2. Ask Jerry for what they noted while using the app. That comes before the Parked list.
+3. Run the six checks below. They passed on the last day, with 129 tests.
+4. The scripts to test without a mouse are in [scripts/test-aids](../scripts/test-aids/README.md).
+5. Before a change to the words of Sift's question, run the trial there, on the small model.
+
 ## How to run it
 
 ```bash
@@ -34,9 +44,9 @@ pnpm release:mac
 ```
 
 That builds `Shelf.app`, signs it with a Developer ID certificate, has Apple notarize it, and packs it in
-`src-tauri/target/release/bundle/dmg/Shelf_0.1.0_aarch64.dmg`. A friend opens the disk image, drags Shelf onto
-Applications, and opens it with a double click. Apple Silicon only. The script is `scripts/release-mac.sh`. Most
-of its few minutes are spent waiting for Apple.
+`src-tauri/target/release/bundle/dmg/Shelf_0.1.0_aarch64.dmg`, 1.9 MB. A friend opens the disk image, drags
+Shelf onto Applications, and opens it with a double click. Apple Silicon only. The script is
+`scripts/release-mac.sh`. Most of its few minutes are spent waiting for Apple.
 
 - **The plain build is as before.** `tauri.conf.json` keeps `"signingIdentity": "-"`, which needs no
   certificate. The script names the certificate in `APPLE_SIGNING_IDENTITY`, which wins over the file. Tauri
@@ -46,13 +56,17 @@ of its few minutes are spent waiting for Apple.
 - **Apple checks twice:** the app, then the disk image. Its answer is stapled to each, so a Mac with no network
   can open them.
 - **Set up once on the Mac that builds,** by hand:
-  1. A "Developer ID Application" certificate: Xcode, Settings, Accounts, Manage Certificates, the + button.
-  2. An app-specific password, made at account.apple.com under Sign-In and Security.
-  3. `xcrun notarytool store-credentials shelf-notary --apple-id <Apple ID> --team-id <team ID>`, which asks
-     for that password and keeps it in the keychain. The script only knows the name `shelf-notary`.
+  1. A "Developer ID Application" certificate. Only the Account Holder can make one. Xcode's button refused,
+     so it was made on developer.apple.com (Certificates, the + button), from a request file made in Keychain
+     Access (Certificate Assistant, with no row selected in the list).
+  2. A sign-in for Apple's notary service: an App Store Connect API key (Users and Access, Integrations, a team
+     key with Developer access), or an app-specific password from account.apple.com.
+  3. `xcrun notarytool store-credentials shelf-notary` with `--key <file> --key-id <id> --issuer <id>` for a key,
+     or `--apple-id <Apple ID> --team-id <team ID>` for a password. It keeps the sign-in in the keychain, and
+     the script only knows the name `shelf-notary`. The keychain cannot be read while the Mac is locked.
 - **When the wait for Apple breaks off,** as it does when the Mac sleeps: `pnpm release:mac --no-build` goes
   on with the app as it was built. A new build would be a new app to Apple. The first thing a new certificate
-  sends can wait there for hours. After that, a minute or two.
+  sends can wait there for hours: Shelf's first took nineteen. After that, a minute or two.
 - **Notifications post from the signed app,** and macOS did not ask for the permission again.
 - **To publish:** attach the disk image to a release on GitHub.
 
@@ -63,13 +77,13 @@ of its few minutes are spent waiting for Apple.
 | `src/`                            | The interface: React, TypeScript, SCSS, built by Vite. One page for both windows (`main.tsx`) |
 | `src/panel/`                      | The panel's frame: the header, the tabs, the themes (`themes.scss`, `theme.ts`), the Shimmer |
 | `src/shelf/`                      | The shelf's view, its calls to the core, drag out                         |
-| `src/sift/`                       | Sift's view (`SiftView.tsx`, `FileCard.tsx`), and its page of the settings (`SiftSettings.tsx`, `FolderCard.tsx`) |
+| `src/sift/`                       | Sift's view (`SiftView.tsx`, `FileCard.tsx`, and `inView.ts`, which follows the cards in view), and its page of the settings (`SiftSettings.tsx`, `FolderCard.tsx`) |
 | `src/settings/`                   | The settings window: its frame, General, Storage, and the small pieces the pages share (`controls.tsx`) |
 | `src/ai/`                         | The AI page of the settings window                                        |
 | `src-tauri/src/lib.rs`            | The glue: reads the settings, starts the modules that run, builds the tray |
 | `src-tauri/src/modules/mod.rs`    | The list of modules, and which of them run                                |
 | `src-tauri/src/modules/shelf/`    | The Shelf module. `items.rs` is the shelf itself                          |
-| `src-tauri/src/modules/sift/`     | The Sift module. `listing.rs` is the one to read first: what the view shows and what its buttons do. `folders.rs` reads the list of folders, `order.rs` finds names, `watch.rs` watches the watched folder, `announce.rs` decides what a notification says, `clues.rs` and `guess.rs` are its question for a model, `setup.rs` is its page of the settings |
+| `src-tauri/src/modules/sift/`     | The Sift module. `listing.rs` is the one to read first: what the view shows and what its buttons do. `folders.rs` reads the list of folders, `order.rs` finds names, `watch.rs` watches the watched folder, `announce.rs` decides what a notification says, `clues.rs` and `guess.rs` are its question for a model, `inside.rs` reads the text in a file, `setup.rs` is its page of the settings |
 | `src-tauri/src/modules/ai/`       | The AI module. `model.rs` asks a model a question, `http.rs` sends it, `config.rs` is its part of the settings |
 | `src-tauri/src/settings.rs`       | The settings file, and each module's own values in it                     |
 | `src-tauri/src/log.rs`            | The action log: move, rename, undo                                        |
@@ -80,6 +94,7 @@ of its few minutes are spent waiting for Apple.
 | `src-tauri/src/notify.rs`         | System notifications: post one, hear its clicks. macOS only for now       |
 | `src-tauri/src/reveal.rs`, `preview.rs`, `theme.rs` | Show in Finder, a file's picture (macOS only for now), the theme's names |
 | `src-tauri/src/dev.rs`            | The test aid, only built with `--features dev-control`                    |
+| `scripts/`                        | `release-mac.sh` makes the build for friends. `test-aids/` has the scripts that drive a test build, write down what a model is asked, picture the page, and try the question's wording |
 
 - **Lists live in the Rust core, not in the page.** That is what lets a web view be destroyed while the shelf
   keeps its files.
@@ -89,22 +104,21 @@ of its few minutes are spent waiting for Apple.
 
 ## Measurements
 
-Release build of the prototype, 25 Nov 2026. Memory is the "Memory" column of Activity Monitor, added up over
-Shelf and the WebKit helper processes that work for it.
+Packaged app, 1 Dec 2026, with the three modules on. Memory is what Activity Monitor's "Memory" column shows
+(`footprint`), added up over Shelf and the WebKit helper processes that work for it. It was measured on the
+packaged app with the test aid, on scratch folders: the plain app would read the real Downloads.
 
-| State                          | Memory    | Processes                                      |
-|--------------------------------|-----------|------------------------------------------------|
-| Started, panel never opened    | **15 MB** | Shelf alone                                    |
-| Panel open, 3 files listed     | **63 MB** | Shelf 25, web content 20, GPU 13, networking 5 |
-| Panel hidden again             | **39 MB** | Shelf 24, GPU 10, networking 5                 |
+| State                          | Memory    | Processes                                      | Prototype, 25 Nov |
+|--------------------------------|-----------|------------------------------------------------|-------------------|
+| Started, panel never opened    | **16 MB** | Shelf alone                                    | 15 MB             |
+| Panel open, 3 files listed     | **74 MB** | Shelf 26, web content 27, GPU 16, networking 5 | 63 MB             |
+| Panel hidden again             | **43 MB** | Shelf 26, GPU 12, networking 5                 | 39 MB             |
 
-- **Processor when idle:** 0 % in all three states.
-- **Reopening the panel:** about 65 ms from Show to the list being painted.
-- **App size:** `Shelf.app` is 3.7 MB (3.3 MB for the prototype, 1.6 MB zipped). Apple Silicon only.
-- **Interface bundle:** 282 KB of JavaScript (86 KB gzipped) and 21 KB of styles, with the settings window.
-  The prototype had 247 KB.
+- **App size:** `Shelf.app` is 3.8 MB, 1.8 MB zipped (3.3 MB for the prototype). Apple Silicon only.
+- **Interface bundle:** 292 KB of JavaScript (89 KB gzipped) and 22 KB of styles. The prototype had 247 KB.
+- **Processor when idle, and reopening the panel** (0 %, and about 65 ms from Show to the list being painted):
+  measured on the prototype only.
 - **Windows installer:** 1.2 MB (built on GitHub, not yet run).
-- **Not measured again** since Sift and the settings window were added.
 
 ## Libraries
 
@@ -123,6 +137,9 @@ Beyond Tauri itself (2.12.7: Tauri 3 is in alpha, stay on 2 for now).
 - **The AI module adds no library.** The model server is on this machine and speaks plain HTTP, so `http.rs` is
   about 100 lines over Rust's own `TcpStream`: one request, one answer, no `https://`. `reqwest` is named in
   `Cargo.lock` for Linux only. Using it on macOS would add many packages to the app.
+- **Reading the text in a file adds none either.** The Word reader is a feature (`NSAttributedString`) of
+  `objc2-app-kit`, which was here. PDFKit and Vision, which recognises text, have a library each
+  (`objc2-pdf-kit`, `objc2-vision`). `inside.rs` does without: it sends its dozen calls by name, with `msg_send!`.
 - **`notify` uses each system's own watcher:** FSEvents on macOS, ReadDirectoryChangesW on Windows. Its four
   packages are `notify`, `notify-types`, `xxhash-rust` and, on macOS, `objc2-core-services`. `Cargo.lock` names
   four more, for Linux and BSD. They are never downloaded here.
@@ -206,8 +223,14 @@ By script:
     closes, the app reads no more commands.
 - **With a model:** LM Studio open, its server started (Developer tab), and nothing else to set: the scratch
   settings need no `"ai"` part. `state` has a line `ai module: runs` or `off`. A model's guess shows about a
-  second after a file arrives, and half a minute after when the server has to load the model first. For "no
-  model", set `"server"` under `"ai"` to an address where nothing listens, such as `http://localhost:9`.
+  second after a file arrives or its card comes into view, and half a minute after when the server has to load
+  the model first. For "no model", set `"server"` under `"ai"` to an address where nothing listens, such as
+  `http://localhost:9`.
+- **To see what is asked, and in which order,** put a small server between Shelf and LM Studio that writes each
+  question down and passes it on (`scripts/test-aids/proxy.py`), and name it as `"server"`. Cards come into view in the test build as they do
+  by hand: scroll the list with `scrollTop`.
+- **The first text recognition of a new build takes about 25 seconds.** The system gets its reader ready, once
+  for each new program. After that, 0.1 to 0.3 s.
 - **A download's address is made up** with `xattr -wx com.apple.metadata:kMDItemWhereFroms <hex>` on a scratch
   file. The hex of a list of two addresses is in the test of `clues.rs`.
 - **`SHELF_DATA_DIR`** names a scratch folder for Shelf's own files, in such a build only. Sift is always tested
@@ -220,7 +243,8 @@ By script:
   above). On a folder card's handle they are safe: that drag is the page's own.
 - **With the screen asleep or locked the page draws nothing,** and no window takes the keyboard. Lists and
   clicks still work. Anything that moves stays at its first frame: step it with `document.getAnimations()`.
-- **The look** is checked on the built page in headless Chrome, with a small script standing in for the core.
+- **The look** is checked on the built page in headless Chrome, with a small script standing in for the core
+  (`scripts/test-aids/stub.js`).
   That is Chrome's engine, not the one the app uses on macOS.
 
 The checks, all run from `src-tauri` but the last:
@@ -250,9 +274,9 @@ pnpm type-check
 ```
 
 - **The Windows linter runs from the Mac.** It links nothing. This Mac has no Windows resource compiler, so a
-  stand-in takes its place, named in `RC_x86_64_pc_windows_msvc`: it says it is GNU windres when asked with
+  stand-in takes its place (`scripts/test-aids/windres-standin.sh`), named in `RC_x86_64_pc_windows_msvc`: it says it is GNU windres when asked with
   `-V`, and writes an empty file at the path after `--output`. It does not cover the test aid.
-- **Tests are few on purpose:** only the ones that protect a real behaviour. 123 today. None needs a model:
+- **Tests are few on purpose:** only the ones that protect a real behaviour. 129 today. None needs a model:
   the AI module's tests talk to a small server of their own, on this machine. One of them watches a
   real scratch folder, and takes two seconds.
 
@@ -263,12 +287,21 @@ far.
 
 ## Not checked yet
 
-- **`pnpm release:mac` past the signing.** Apple has not answered the first submission yet.
+- **A downloaded copy of the disk image, opened on another Mac.** On this Mac the app and the disk image pass
+  `codesign --verify --deep --strict`, `spctl -a -vv` and `xcrun stapler validate`.
 - **The AI module, by eye:** the sparkle on a folder button and the one that breathes, the order that waits
-  for the pointer to leave, the AI page, and both notifications ("Looks like", "Moved to") posted for real by
-  the built app. By script, with LM Studio 0.4.28 and its three models on this Mac: a guess from the name, from the
+  for the pointer to leave, the AI page, and both notifications ("Looks like", "Moved to"). By script, with LM Studio 0.4.28 and its three models on this Mac: a guess from the name, from the
   text and from the download's address, a click on another folder, auto-move with Undo, no server, the
-  module off.
+  module off. Also by script: the cards in view asked about first, one at a time, in the list and in the sheet,
+  and a guess from the text of a PDF, a scanned PDF, a Word file, a screenshot and a spreadsheet. And on Gemma 4
+  E4B: a keyword added with no restart turns "Physique, not sure" into "Mise en forme, sure", and the count on
+  the AI page follows a hit, a miss and an Undo.
+- **The notarized app with today's code.** The packaged app was built and run by script on 1 Dec 2026, with
+  the test aid, on scratch folders: a PDF, a Word file and a scanned PDF were read, "Looks like" was posted for
+  each, and Move, Undo and a move by itself worked from the notifications. It was signed as a plain build is,
+  with the hardened runtime as the notarized one, but not sent to Apple.
+- **Slides, Pages and Keynote files.** Not tried: Finder previews them, so their first page should be read as a
+  spreadsheet's is.
 - **Another server than LM Studio.** Ollama and llama.cpp speak the same protocol. Neither was tried.
 - **Windows,** beyond the linter and a build on GitHub. See [windows-checklist.md](windows-checklist.md).
 - **The two questions macOS asks,** about Downloads and about a folder kept in the cloud, in the packaged app.
@@ -285,7 +318,6 @@ far.
   template image. On Windows the dot is blue on the app's icon, never seen.
 - **The Shimmer and the spinner in the app.** Nothing was slow enough on scratch folders to show them.
 - **Hundreds of older downloads.** They are all sent to the page and drawn in the sheet.
-- **Memory and size** since the prototype.
 
 ## Smaller choices, all open
 
@@ -366,24 +398,55 @@ The AI module and Sift's question:
   "embed" in it.
 - A question may wait 120 seconds for its answer, and the list of models 3. A server that is not running
   refuses at once.
-- The answer's shape puts the reason before the folder: a model that has said why picks better.
-- The question's words (`TASK` in `guess.rs`) were tried on 14 made-up file names with three models. A change
-  to them is worth the same trial: a small model follows them to the letter.
+- The answer's fields are in this order: reason, subject, folder, sure. A model writes from left to right, so
+  it has named the subject before it picks. Sift does not read the subject. `model.rs` writes the request with
+  types of its own: `json!` sorts the names in an object by the alphabet, and until 1 Dec 2026 the folder went
+  out first.
+- The question's words (`TASK` in `guess.rs`) are tried on 45 made-up files (`scripts/test-aids/question`): 14 names, 13 files with their
+  text, 18 with a word that means two things, among folders named as Jerry's are. A change to them is worth the
+  same trial, on Gemma 4 E4B first: it follows them to the letter. Calling the subject "field" lost 9 files.
+  Without "unknown" it made up a subject for a file with no clue.
 - A model's answer is read loosely: a number or a folder's name, with or without text around it. Anything
   else is "no guess".
-- What a model said is kept until Shelf quits, by the file's name and the moment it arrived. A file that is no
-  longer new is forgotten.
-- A file the model gave no answer for is asked about again after 60 seconds, at the next look, or at once when
-  the settings name another server or model. After a first question with no answer, the others of that round
-  are not sent.
+- What a model said is kept until Shelf quits, by the file's name and the moment it arrived. A file put back by
+  Undo, or skipped, keeps its answer.
+- An answer counts for the folders it was given for: their names, paths and keywords, in the list's order. They
+  are kept with the answer as one number (`mark_of` in `listing.rs`). After a change, the old guess goes from
+  the card at once and the file is worth asking about again: the sparkle breathes until the new answer. Keeping
+  the old guess on the card until then was the other way. Set aside: the model has not seen the folders as they
+  are now, and a click in between would write a guess in the log that it never made for them.
+- A new order of the list asks again too: the model sees the folders numbered, in that order.
+- The line of files to ask about is in the core (`listing.rs`): the cards in view, in the page's order, then
+  the files that just arrived. One worker thread (`work` in `mod.rs`) takes the first, asks, and takes the next.
+  It starts when a file joins an empty line and ends with the line. The look at start asks about nothing.
+- A row says whether it is worth asking about (`ask`): there is a model, the name gives no guess, and it was not
+  asked about yet for the folders offered now. The page says which such cards are in view, in one call (`sift_in_view`), once the view has
+  stayed the same for 150 ms. The core checks each name again and decides.
+- A card that left the view before its turn leaves the line, unless its file just arrived. A fast scroll through
+  the sheet asks about the cards it stops on.
+- A file the model gave no answer for is asked about again when its card is in view at a look 60 seconds later,
+  or at once when the settings name another server or model. After a question with no answer, the files that
+  wait leave the line.
+- The text in a file: 3,000 letters at most, without empty lines. A PDF's first 5 pages are read at most. A PDF
+  with fewer than 20 letters and digits of text is a scan, and is read from its picture. So is a Word file the
+  reader refuses.
+- The picture of a first page is 2,048 pixels on its longer side: at half of that, small print was read with a
+  slip now and then. The picture and its reading may take 60 seconds, for the first reading of a new build.
+- No language is named for text recognition: as it comes, it reads French and English, accents included.
 - A change of the server's address empties the model's name: it means nothing on another server.
 - The download's address loses what follows its `?`, and is cut at 200 letters. On macOS it is read with
   `getxattr` and a few lines that read Apple's binary list, in `clues.rs`: `unsafe` Rust and no library. On
   Windows it is the file's `Zone.Identifier`, written from reading and never run.
-- A text file is known by the end of its name (`TEXT_KINDS` in `clues.rs`). 4 KB of it are read.
+- A text file is known by the end of its name (`TEXT_KINDS` in `clues.rs`). 12 KB of it are read.
 - The reason in the action log: "You chose English. The model said Histoire: text is about the French
   Revolution" for a click, "The model said Chimie: ..." or "Its name names Chimie" for a file Sift moved by
   itself.
+- The count on the AI page reads those reasons (`tally` in `filing.rs`), at each look at the page:
+  - A hit: the file went into the model's folder, by a click or by itself, and stayed there.
+  - A miss: another folder was chosen, or a file Sift moved by itself was put back.
+  - Not counted: a file with no guess, and a click that was undone. What is chosen next counts.
+  - A file counts once: after Sift's own move was put back, the click that then moves it is not a second miss.
+  - A guess the model was not sure of counts as any other.
 - Auto-move only takes the files that just arrived: one that was there when the switch was turned on stays,
   and so does one that Undo brought back.
 - The "Try" button asks about `devoir 4 - cinématique.docx` among four made-up folders. It works with both
@@ -410,7 +473,9 @@ The settings window:
 - The mock-up did not draw three states, built in its orange line and kept by Jerry: settings that cannot be
   read, a watched folder that is gone, and the line for a folder that was refused.
 
-## Open points
+## Known limits
+
+Each is small, and none is half built. What to build next is under Parked in the [README](../README.md#parked).
 
 - **A very small gap in "never overwrite".** The log checks that the destination is free, then renames. A file
   created there by another program in between would be replaced. See the read-up below for the way to close it.
@@ -421,12 +486,21 @@ The settings window:
 - **Moves between disks are refused.** A friend with OneDrive on a second drive would hit it.
 - **On Windows, "arrived" is when the file was made.** A file moved into Downloads from elsewhere counts as an
   older download there.
-- **A new folder to file into** shows at the next look, not at once: only the watched folder is watched.
-- **More than 10 new files with no guess from their name:** the model is asked about the 10 newest. The others
-  are asked about at a later look.
+- **A new folder to move into** shows at the next look, not at once: only the watched folder is watched.
+- **A folder whose name does not say its subject needs a keyword.** Without one, the small model gives a
+  phys-ed course plan to Physique, as "not sure": nothing says that "Mise en forme" is phys-ed. With the keyword
+  `éducation physique` on that folder it is right. Showing the model a few file names from each folder did the same in a trial, but
+  only when those names said something. Set aside: file names vary too much within a course. Keywords for now.
+- **What a model said stays when the model or the server changes,** until Shelf quits. Only a change of the
+  folders or of their keywords asks again.
+- **On Windows nothing is read inside a PDF or a Word file.** The model has the name, the download's address,
+  and plain text files.
 - **The AI page does not hear of a change made elsewhere** until the window comes to the front again.
 - **The model's reason is in English,** whatever the file's language. The interface is in English only.
-- **Nothing counts the model's hits and misses yet.** The action log has what is needed.
+- **The count of hits and misses cannot tell a sure guess from one that is not.** The reason in the log does
+  not say which it was, and only a sure guess is moved by itself. The smallest change: write "The model said
+  Chimie, not sure: ..." for such a guess, and count the two apart. The lines written before would count as sure.
+- **Two folders of the same name** count as one in the count: the reason says a folder's own name, not its path.
 - **On Windows, a watched folder that is removed and made again** is no longer watched, says `notify`, and
   Sift does not know it. A restart, or a change of the watched folder, watches it again. On macOS the watch
   holds.
@@ -452,8 +526,9 @@ From web searches on 26 and 29 Nov 2026. None of it has been tried in Shelf, and
   `MoveFileExW` with no flags on Windows). No new library, but a few lines of `unsafe` Rust.
 - **Where a file was downloaded from** can be read on both systems with no new library. Chrome and Firefox both
   record it, except in private windows.
-- **The text of a PDF:** built into macOS (PDFKit, 1 small library). Windows has no built-in way, so it needs a
-  PDF library of about 23 to 30 parts. It would be the model's best clue for a file like `scan_0042.pdf`.
+- **The text of a PDF on Windows:** Windows has no call for it, so it needs a PDF library of about 23 to 30
+  parts. The way Sift reads a scan on macOS may do there too, with no library: Windows can draw a PDF's page
+  (`Windows.Data.Pdf`) and recognise text in a picture (`Windows.Media.Ocr`). From memory, not looked up.
 - **LM Studio's server,** from its docs on 30 Nov 2026: a model is loaded at the first question that names it,
   and unloaded after 60 minutes with no question, or after the `ttl` a request gives, in seconds. Its list of
   models has every downloaded model, loaded or not.

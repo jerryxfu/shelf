@@ -34,7 +34,7 @@ The browser may also say the file is not commonly downloaded. Choose **Keep**.
 - [ ] The icon is there. It is the placeholder app icon, not the shelf drawing used on macOS.
 - [ ] Left click opens a menu with Show Shelf, Settings… and Quit Shelf.
 - [ ] Right click opens the same menu.
-- [ ] With Sift on, put a new file in Downloads: the icon gets a blue dot in its top right corner. File it or
+- [ ] With Sift on, put a new file in Downloads: the icon gets a blue dot in its top right corner. Move it or
       skip it: the dot goes.
 - [ ] Note which click feels right. On Windows, a left click usually opens the app and a right click the menu.
 
@@ -96,7 +96,8 @@ Expected on Windows for now: square corners and a plain background, with no blur
 ## Sift
 
 - [ ] The panel's header has two tabs, Shelf and Sift, and a click changes what shows.
-- [ ] The Sift tab says no folder to file into is set. Its button, Open Settings, opens the settings window.
+- [ ] The Sift tab says "Sift has no folder to move files into." Its button, Open Settings, opens the settings
+      window.
 - [ ] Add a folder that holds folders: in the settings window, Sift, Add folder…, then "Folders inside" on its
       card.
 - [ ] The Sift tab lists what is in Downloads: new files as cards at the top, and a summary of the older downloads
@@ -119,8 +120,8 @@ It has never run on Windows.
 - [ ] The window is in the taskbar, cannot be resized or maximised, and closes with its X. Shelf keeps running.
 - [ ] "Settings…" a second time brings the same window to the front. It does not open a second one.
 - [ ] The gear in the panel's header opens it too.
-- [ ] The sidebar has General, Sift and Storage, with no empty band above General.
-- [ ] General: the two switches, and the themes as pictures. The label says "When Windows is in light mode".
+- [ ] The sidebar has General, Sift, AI and Storage, with no empty band above General.
+- [ ] General: the three switches, and the themes as pictures. The label says "When Windows is in light mode".
       A click on a theme changes the window at once, and the panel if it is open: a soft gradient, to its
       square corners.
 - [ ] Switch a module off: a line and a Restart Shelf button show. The button quits Shelf and starts it again.
@@ -138,6 +139,21 @@ It has never run on Windows.
 - [ ] Storage: the three files with their sizes, and the folder's path under them. Clear… shows its warning in
       red. Show in Explorer opens the folder with `settings.json` selected.
 
+## AI
+
+It has never run on Windows. Nothing is expected to post a notification there yet: only the dot on the icon.
+
+- [ ] With no model server running, the AI page says "No answer at this address." in orange, and Sift works as
+      before: a click on a folder moves the file.
+- [ ] With LM Studio and its server started: the page says "Answers" in green and lists the models. Try gives an
+      answer and a time.
+- [ ] Put a plain text file in Downloads whose name says nothing, such as course notes saved as `notes.txt`.
+      On its card a small sparkle shows after the time, then one folder comes first with a sparkle.
+- [ ] A PDF or a Word file gets a guess from its name and its download address only. Nothing is read inside
+      them on Windows yet.
+- [ ] Move a file into the folder the model guessed, then look at the AI page: "The model was right 1 time out
+      of 1."
+
 ## Numbers
 
 From Task Manager. In the Processes tab, open the Shelf group to see its WebView2 processes and use the group's
@@ -149,7 +165,7 @@ total.
 | Panel open with a few files   |        |
 | Panel hidden again            |        |
 
-For comparison, macOS: 15 MB, 63 MB and 39 MB.
+For comparison, macOS: 16 MB, 74 MB and 43 MB.
 
 ## Quitting
 

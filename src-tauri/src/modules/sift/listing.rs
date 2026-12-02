@@ -1,8 +1,13 @@
 //! What the Sift view shows, and what its buttons do. Plain Rust: the commands in `commands.rs` only pass things on.
 //!
-//! Nothing is kept between two looks except the list of files put aside. Each look reads the watched folder and the
-//! folders to file into again, so the view is never behind what is on disk. When to look is not decided here: the
-//! page asks, and `watch.rs` tells it of a change in the watched folder.
+//! Each look reads the watched folder and the folders to file into again, so the view is never behind what is on
+//! disk. When to look is not decided here: the page asks, and `watch.rs` tells it of a change in the watched folder.
+//! Kept between two looks: the list of files put aside, and what a model said about each file.
+//!
+//! A model is asked about a file whose name gives no guess, one file at a time. The files to ask about wait in a
+//! line: the ones whose card is in view, then the ones that just arrived. `mod.rs` has the one worker that goes
+//! through it. An answer only counts for the folders the model picked from: when a folder or a keyword changes, the
+//! file is asked about again.
 //!
 //! A file in the watched folder is in one of three lists:
 //!
@@ -11,7 +16,9 @@
 //! - **hidden**: it was hidden ("not for a while"), and comes back among the older ones when its time runs out.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
+    fs,
+    hash::{DefaultHasher, Hash, Hasher},
     io,
     path::{Component, Path, PathBuf},
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -34,8 +41,6 @@ use crate::{
     modules::ai::Model,
 };
 
-/// How many files a model is asked about in one go. The others wait for a later look.
-const ASK_AT_ONCE: usize = 10;
 /// How long Sift waits before it asks again about a file the model gave no answer for.
 const ASK_AGAIN: Duration = Duration::from_secs(60);
 
@@ -50,9 +55,26 @@ pub struct Sift {
     filed: HashMap<u64, SystemTime>,
     /// The moves made away from the panel, as from a notification, that the panel has not shown yet.
     unseen: Vec<Filed>,
-    /// What a model was asked about the new files, by file. Kept until Shelf quits, or until the file is no longer
-    /// new: a file is asked about once.
+    /// The model to ask, as the settings named it at the last look. `None` when there is none to ask: the AI module
+    /// is off, or its switch for Sift is.
+    model: Option<Model>,
+    /// What a model was asked about a file, by file. Kept until Shelf quits: a file is asked about once for the
+    /// same folders.
     asked: HashMap<Key, Asked>,
+    /// The files that wait for their turn to be asked about, the next one first: the ones whose card is in view,
+    /// then the ones that just arrived.
+    line: VecDeque<Wanted>,
+    /// Whether a worker is going through the line. There is only ever one.
+    working: bool,
+}
+
+/// A file that waits for its turn to be asked about.
+#[derive(Debug)]
+struct Wanted {
+    key: Key,
+    /// Whether it just arrived: what the model is sure of is then announced. Such a file keeps its place in the
+    /// line when its card is not in view. Any other leaves the line with its card.
+    news: bool,
 }
 
 /// A file as Sift tells files apart: by its name and the moment it arrived, in milliseconds since 1970. A later
@@ -64,28 +86,26 @@ pub type Key = (String, u64);
 enum Asked {
     /// The answer is on its way.
     Asking,
-    /// The model answered: a folder, or none.
-    Answered(Option<Guessed>),
+    /// The model answered: a folder, or none. With the mark of the folders it picked from (`mark_of`): the answer
+    /// counts while Sift offers those same folders.
+    Answered(Option<Guessed>, u64),
     /// No answer came from this model at this moment. Sift asks again later, or at once when the settings name
     /// another model.
     Failed(Model, SystemTime),
 }
 
-/// The files to ask a model about, with the folders it can pick from.
+/// The file to ask a model about next, with the model and the folders it can pick from.
 #[derive(Debug)]
 pub struct ToAsk {
-    pub files: Vec<AskAbout>,
-    pub folders: Vec<Folder>,
-}
-
-/// One file to ask a model about.
-#[derive(Debug)]
-pub struct AskAbout {
     pub key: Key,
     pub path: PathBuf,
     pub name: String,
     /// In bytes.
     pub size: u64,
+    /// Whether the file just arrived: what the model is sure of is then announced.
+    pub news: bool,
+    pub model: Model,
+    pub folders: Vec<Folder>,
 }
 
 /// What the view shows. `tag` writes which of the two it is in the JSON, as `"state": "ready"` or
@@ -123,8 +143,11 @@ pub struct Row {
     /// Every folder to file into, the ones named in the file's name first. When a model guessed one, that one is
     /// the very first.
     pub choices: Vec<Choice>,
-    /// Whether a model is being asked where the file goes.
+    /// Whether a model is being asked where the file goes, or the file waits for its turn.
     pub asking: bool,
+    /// Whether the file is worth asking a model about: there is a model, the file's name gives no guess, and it was
+    /// not asked about yet for the folders offered now. The page says so when the file's card comes into view.
+    pub ask: bool,
 }
 
 impl Row {
@@ -215,7 +238,10 @@ impl Sift {
             aside,
             filed: HashMap::new(),
             unseen: Vec::new(),
+            model: None,
             asked: HashMap::new(),
+            line: VecDeque::new(),
+            working: false,
         }
     }
 
@@ -244,50 +270,175 @@ impl Sift {
         self.places.auto_move
     }
 
-    /// The new files to ask `model` about, out of `fresh`, the new files as the last look found them. They count
-    /// as being asked about from now on: `answered` must follow for each. `None` when there is nothing to ask.
-    ///
-    /// A file is asked about when its name gives no guess, once. One the model gave no answer for is asked about
-    /// again after a while, or at once with another model. At most a few at a time, newest first.
-    pub fn next_to_ask(&mut self, fresh: &[Row], model: &Model, now: SystemTime) -> Option<ToAsk> {
-        // A file that is no longer new is forgotten: put back later, it is asked about again.
-        (self.asked).retain(|key, asked| *asked == Asked::Asking || fresh.iter().any(|row| row.key() == *key));
-
-        let wanted = |row: &&Row| {
-            announce::named(&row.choices).is_none()
-                && match self.asked.get(&row.key()) {
-                    None => true,
-                    Some(Asked::Failed(with, at)) => {
-                        with != model || now.duration_since(*at).is_ok_and(|since| since >= ASK_AGAIN)
-                    }
-                    Some(_) => false,
-                }
-        };
-        let files: Vec<AskAbout> = (fresh.iter().filter(wanted).take(ASK_AT_ONCE))
-            .map(|row| AskAbout {
-                key: row.key(),
-                path: row.path.clone(),
-                name: row.name.clone(),
-                size: row.size,
-            })
-            .collect();
-        if files.is_empty() {
-            return None;
-        }
-        let folders = self.folders().ok()?;
-        for file in &files {
-            self.asked.insert(file.key.clone(), Asked::Asking);
-        }
-        Some(ToAsk { files, folders })
+    /// Takes the model to ask from now on, as the settings name it now, or none. Call it before each look, and
+    /// before each question: a change in the settings window then counts at once.
+    pub fn asks(&mut self, model: Option<Model>) {
+        self.model = model;
     }
 
-    /// Keeps what `model` answered about a file: a folder, none, or, with `Err`, no answer at all.
-    pub fn answered(&mut self, key: Key, answer: Result<Option<Guessed>, ()>, model: &Model, now: SystemTime) {
+    /// Takes the cards that are in view now, by the names of their files, in the page's order. The ones worth
+    /// asking about join the line, at its front. A file whose card left the view before its turn leaves the line:
+    /// it is asked about when the card comes back. Says whether a file joined.
+    ///
+    /// The page names files, and the core decides: a name that is not a file of the watched folder, or one that is
+    /// not worth asking about, is passed over.
+    pub fn in_view(&mut self, names: &[String], now: SystemTime) -> bool {
+        // With no folder to offer there is nothing to ask.
+        let Ok(folders) = self.folders() else {
+            self.line.clear();
+            return false;
+        };
+        let mark = mark_of(&folders);
+        let mut waiting = std::mem::take(&mut self.line);
+        let mut joined = false;
+        for name in names {
+            let Ok(path) = self.in_watched(name) else {
+                continue;
+            };
+            let key = (name.clone(), milliseconds(waiting::arrived_at(&path)));
+            if self.line.iter().any(|wanted| wanted.key == key) {
+                continue;
+            }
+            if let Some(place) = waiting.iter().position(|wanted| wanted.key == key) {
+                self.line.extend(waiting.remove(place));
+            } else if self.worth_asking(&key, &order::choices(&folders, name), mark, now) {
+                self.line.push_back(Wanted { key, news: false });
+                joined = true;
+            }
+        }
+        // Behind them, the files that just arrived and are not in view.
+        self.line.extend(waiting.into_iter().filter(|wanted| wanted.news));
+        joined
+    }
+
+    /// Takes the files that just arrived. The ones worth asking about join the line, behind the cards in view,
+    /// whether or not the panel shows them: a notification may need the answer. Says whether a file joined.
+    pub fn arrived(&mut self, rows: &[&Row], now: SystemTime) -> bool {
+        let Ok(folders) = self.folders() else {
+            return false;
+        };
+        let mark = mark_of(&folders);
+        let mut joined = false;
+        for row in rows {
+            let key = row.key();
+            if let Some(wanted) = self.line.iter_mut().find(|wanted| wanted.key == key) {
+                wanted.news = true;
+            } else if self.worth_asking(&key, &row.choices, mark, now) {
+                self.line.push_back(Wanted { key, news: true });
+                joined = true;
+            }
+        }
+        joined
+    }
+
+    /// Whether a worker has to be started: files wait, and no worker is going through the line. It counts as
+    /// started from now on, until `next_to_ask` has nothing more to give.
+    pub fn needs_worker(&mut self) -> bool {
+        let needed = !self.working && !self.line.is_empty();
+        self.working |= needed;
+        needed
+    }
+
+    /// The next file to ask about: the first of the line that is still there. It counts as being asked about from
+    /// now on, and `answered` must follow. `None` when the line is empty, or when there is no model or no folder
+    /// any more: the worker then ends.
+    pub fn next_to_ask(&mut self) -> Option<ToAsk> {
+        let next = self.first_in_line();
+        if next.is_none() {
+            self.line.clear();
+            self.working = false;
+        }
+        next
+    }
+
+    fn first_in_line(&mut self) -> Option<ToAsk> {
+        let model = self.model.clone()?;
+        let folders = self.folders().ok()?;
+        while let Some(Wanted { key, news }) = self.line.pop_front() {
+            let Ok(path) = self.in_watched(&key.0) else {
+                continue;
+            };
+            // Moved, or replaced by a later download of the same name, while it waited: nothing to ask.
+            let Ok(metadata) = fs::metadata(&path) else {
+                continue;
+            };
+            if milliseconds(waiting::arrived_at(&path)) != key.1 {
+                continue;
+            }
+            self.asked.insert(key.clone(), Asked::Asking);
+            return Some(ToAsk {
+                name: key.0.clone(),
+                key,
+                path,
+                size: metadata.len(),
+                news,
+                model,
+                folders,
+            });
+        }
+        None
+    }
+
+    /// Keeps what `model` answered about a file: a folder, none, or, with `Err`, no answer at all. `folders` are
+    /// the ones it picked from, as `next_to_ask` gave them. After no answer the files that wait are not asked about
+    /// either: each would wait as long. They leave the line, and count as not answered too.
+    pub fn answered(
+        &mut self,
+        key: Key,
+        answer: Result<Option<Guessed>, ()>,
+        folders: &[Folder],
+        model: &Model,
+        now: SystemTime,
+    ) {
         let asked = match answer {
-            Ok(guessed) => Asked::Answered(guessed),
-            Err(()) => Asked::Failed(model.clone(), now),
+            Ok(guessed) => Asked::Answered(guessed, mark_of(folders)),
+            Err(()) => {
+                for wanted in self.line.drain(..) {
+                    self.asked.insert(wanted.key, Asked::Failed(model.clone(), now));
+                }
+                Asked::Failed(model.clone(), now)
+            }
         };
         self.asked.insert(key, asked);
+    }
+
+    /// Whether a file that just arrived still waits for its turn.
+    pub fn news_waits(&self) -> bool {
+        self.line.iter().any(|wanted| wanted.news)
+    }
+
+    /// Whether a file is worth asking a model about: there is a model, the file's name gives no guess, and the file
+    /// was not asked about yet, nor waits for its turn. `mark` is the mark of the folders offered now: an answer
+    /// given for other folders does not count, so the file is asked about again. One the model gave no answer for
+    /// is asked about again after a while, or at once with another model.
+    fn worth_asking(&self, key: &Key, choices: &[Choice], mark: u64, now: SystemTime) -> bool {
+        let Some(model) = &self.model else {
+            return false;
+        };
+        let asked_already = match self.asked.get(key) {
+            None => false,
+            Some(Asked::Asking) => true,
+            Some(Asked::Answered(_, for_folders)) => *for_folders == mark,
+            Some(Asked::Failed(with, at)) => {
+                with == model && !now.duration_since(*at).is_ok_and(|since| since >= ASK_AGAIN)
+            }
+        };
+        !asked_already && !self.waits(key) && announce::named(choices).is_none()
+    }
+
+    /// Whether a file waits for its turn to be asked about.
+    fn waits(&self, key: &Key) -> bool {
+        self.line.iter().any(|wanted| wanted.key == *key)
+    }
+
+    /// The folder a model guessed for a file, when its answer was given for the folders with this mark. An answer
+    /// given for other folders is not shown and not written in the log: the model has not seen the folders as they
+    /// are now.
+    fn guessed(&self, key: &Key, mark: u64) -> Option<&Guessed> {
+        match self.asked.get(key) {
+            Some(Asked::Answered(Some(guessed), for_folders)) if *for_folders == mark => Some(guessed),
+            _ => None,
+        }
     }
 
     /// Forgets every file put aside: they all show again. The settings window's Clear button.
@@ -307,6 +458,7 @@ impl Sift {
             Err(stuck) => return Listing::Stuck(stuck),
         };
 
+        let mark = mark_of(&folders);
         let (mut fresh, mut older, mut hidden) = (Vec::new(), Vec::new(), Vec::new());
         for file in files {
             if self.aside.is_hidden(&file) {
@@ -315,9 +467,9 @@ impl Sift {
                     name: file.name,
                 });
             } else if self.is_older(&file) {
-                older.push(self.row(file, &folders));
+                older.push(self.row(file, &folders, mark, now));
             } else {
-                fresh.push(self.row(file, &folders));
+                fresh.push(self.row(file, &folders, mark, now));
             }
         }
         Listing::Ready { fresh, older, hidden }
@@ -351,10 +503,7 @@ impl Sift {
 
         let arrived = waiting::arrived_at(&file);
         // What a model said about this file goes in the log with the move, whichever folder was chosen.
-        let guessed = match self.asked.get(&(name.to_owned(), milliseconds(arrived))) {
-            Some(Asked::Answered(Some(guessed))) => Some(guessed),
-            _ => None,
-        };
+        let guessed = self.guessed(&(name.to_owned(), milliseconds(arrived)), mark_of(&folders));
         let said = guessed.map(|guessed| filing::Said {
             folder: &guessed.path,
             reason: &guessed.reason,
@@ -480,12 +629,14 @@ impl Sift {
         was_there_before(file, self.places.since) || self.aside.contains(file)
     }
 
-    /// A file as the view shows it: with the folders offered for it, and what a model said about it.
-    fn row(&self, file: Waiting, folders: &[Folder]) -> Row {
+    /// A file as the view shows it: with the folders offered for it, and what a model said about it. `mark` is the
+    /// mark of `folders`.
+    fn row(&self, file: Waiting, folders: &[Folder], mark: u64, now: SystemTime) -> Row {
         let arrived = milliseconds(file.arrived);
         let mut choices = order::choices(folders, &file.name);
-        let asked = self.asked.get(&(file.name.clone(), arrived));
-        if let Some(Asked::Answered(Some(guessed))) = asked
+        let key = (file.name, arrived);
+        let ask = self.worth_asking(&key, &choices, mark, now);
+        if let Some(guessed) = self.guessed(&key, mark)
             && let Some(place) = choices.iter().position(|choice| choice.path == guessed.path)
         {
             // The folder the model guessed comes first.
@@ -499,9 +650,10 @@ impl Sift {
         Row {
             choices,
             arrived,
-            asking: asked == Some(&Asked::Asking),
+            asking: self.asked.get(&key) == Some(&Asked::Asking) || self.waits(&key),
+            ask,
             path: file.path,
-            name: file.name,
+            name: key.0,
             size: file.size,
         }
     }
@@ -582,6 +734,15 @@ pub fn filed(log: &ActionLog, action: u64) -> Result<PathBuf, String> {
         .find(|written| written.id == action && written.undoes.is_none())
         .map(|written| written.to)
         .ok_or_else(|| "This move is not in the log any more.".to_owned())
+}
+
+/// One number that stands for a list of folders: their names, paths and keywords, in the list's order. Two lists
+/// with the same mark are the same list. It is how an answer remembers which folders it was given for, without
+/// keeping a copy of them for every file.
+fn mark_of(folders: &[Folder]) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    folders.hash(&mut hasher);
+    hasher.finish()
 }
 
 /// Whether a file was there before Sift was switched on. A file with no known time counts as one that was.
@@ -800,6 +961,7 @@ mod tests {
                 arrived: 1000,
                 choices: order::choices(&[chimie], "chimie.pdf"),
                 asking: false,
+                ask: false,
             }],
             older: vec![],
             hidden: vec![Hidden {
@@ -814,7 +976,7 @@ mod tests {
             "{\"state\":\"ready\",\
              \"fresh\":[{\"path\":\"/downloads/a.pdf\",\"name\":\"a.pdf\",\"size\":3,\"arrived\":1000,\
              \"choices\":[{\"name\":\"Chimie\",\"path\":\"/school/Chimie\",\"place\":0,\"named\":true}],\
-             \"asking\":false}],\
+             \"asking\":false,\"ask\":false}],\
              \"older\":[],\
              \"hidden\":[{\"name\":\"b.dmg\",\"arrived\":500}]}"
         );
@@ -895,32 +1057,54 @@ mod tests {
         }
     }
 
-    fn fresh(sift: &mut Sift) -> Vec<Row> {
-        match sift.list(now()) {
-            Listing::Ready { fresh, .. } => fresh,
-            Listing::Stuck(stuck) => panic!("nothing is listed: {stuck:?}"),
-        }
+    /// Sift with a model to ask.
+    fn asking(desk: &Desk, since: SystemTime) -> Sift {
+        let mut sift = desk.sift(since);
+        sift.asks(Some(model()));
+        sift
+    }
+
+    fn row(sift: &mut Sift, name: &str) -> Row {
+        let Listing::Ready { fresh, older, .. } = sift.list(now()) else {
+            panic!("nothing is listed");
+        };
+        let mut rows = fresh.into_iter().chain(older);
+        rows.find(|row| row.name == name).unwrap()
+    }
+
+    fn names_of(names: &[&str]) -> Vec<String> {
+        names.iter().map(|name| (*name).to_owned()).collect()
     }
 
     #[test]
-    fn a_model_is_asked_once_about_a_file_whose_name_gives_no_guess() {
+    fn a_model_is_asked_once_about_a_file_in_view_whose_name_gives_no_guess() {
         let mut desk = Desk::new("sift-ask");
         desk.download("Physique - labo 3.pdf");
         desk.download("devoir 4.docx");
-        let mut sift = desk.sift(LONG_AGO);
-        let rows = fresh(&mut sift);
+        // An older download: it is asked about as a new file is.
+        let mut sift = asking(&desk, in_a_while());
+        let both = names_of(&["Physique - labo 3.pdf", "devoir 4.docx"]);
 
-        // The file that names Physique never reaches the model.
-        let ask = sift.next_to_ask(&rows, &model(), now()).unwrap();
-        let about: Vec<&str> = ask.files.iter().map(|file| file.name.as_str()).collect();
-        assert_eq!(about, ["devoir 4.docx"]);
-        assert_eq!(ask.folders.len(), 3);
-        let key = ask.files[0].key.clone();
+        // Nothing is asked until a card is in view. The file that names Physique never reaches the model.
+        assert!(sift.next_to_ask().is_none());
+        assert!(row(&mut sift, "devoir 4.docx").ask);
+        assert!(!row(&mut sift, "Physique - labo 3.pdf").ask);
+        assert!(sift.in_view(&both, now()));
 
-        // Meanwhile its card says so, and it is not asked about twice.
-        let rows = fresh(&mut sift);
-        assert!(rows.iter().find(|row| row.name == "devoir 4.docx").unwrap().asking);
-        assert!(sift.next_to_ask(&rows, &model(), now()).is_none());
+        // One worker goes through the line. Meanwhile the card says so, and the file does not join twice.
+        assert!(sift.needs_worker());
+        assert!(!sift.needs_worker());
+        let waits = row(&mut sift, "devoir 4.docx");
+        assert!(waits.asking && !waits.ask);
+        assert!(!sift.in_view(&both, now()));
+        let ask = sift.next_to_ask().unwrap();
+        assert_eq!(
+            (ask.name.as_str(), ask.size, ask.folders.len()),
+            ("devoir 4.docx", 8, 3)
+        );
+        assert!(row(&mut sift, "devoir 4.docx").asking);
+        assert!(!sift.in_view(&both, now()));
+        assert!(sift.next_to_ask().is_none());
 
         // The folder the model guessed comes first, with what it said.
         let guessed = Guessed {
@@ -928,47 +1112,143 @@ mod tests {
             sure: true,
             reason: "kinematics is a physics topic".to_owned(),
         };
-        sift.answered(key, Ok(Some(guessed)), &model(), now());
-        let rows = fresh(&mut sift);
-        let row = rows.iter().find(|row| row.name == "devoir 4.docx").unwrap();
-        assert!(!row.asking);
-        assert_eq!(row.choices[0].name, "Physique");
-        assert!(!row.choices[0].named);
-        assert!(row.choices[0].model.as_ref().unwrap().sure);
-        assert!(row.choices[1..].iter().all(|choice| choice.model.is_none()));
-        assert!(sift.next_to_ask(&rows, &model(), now()).is_none());
+        sift.answered(ask.key, Ok(Some(guessed)), &ask.folders, &model(), now());
+        let answered = row(&mut sift, "devoir 4.docx");
+        assert!(!answered.asking && !answered.ask);
+        assert_eq!(answered.choices[0].name, "Physique");
+        assert!(!answered.choices[0].named);
+        assert!(answered.choices[0].model.as_ref().unwrap().sure);
+        assert!(answered.choices[1..].iter().all(|choice| choice.model.is_none()));
+        assert!(!sift.in_view(&both, now()));
+        assert!(!sift.needs_worker());
 
         // The log keeps what the model said, also when the person chose another folder.
-        sift.file(&mut desk.log, "devoir 4.docx", &desk.term.join("English"), false)
+        let filed = sift
+            .file(&mut desk.log, "devoir 4.docx", &desk.term.join("English"), false)
             .unwrap();
         assert_eq!(
             desk.log.actions().unwrap()[0].reason,
             "You chose English. The model said Physique: kinematics is a physics topic"
         );
+        // Put back, the file still has its answer.
+        sift.undo(&mut desk.log, filed.action).unwrap();
+        assert!(row(&mut sift, "devoir 4.docx").choices[0].model.is_some());
+    }
+
+    #[test]
+    fn the_cards_in_view_are_asked_about_first_and_a_card_that_left_the_view_is_not() {
+        let desk = Desk::new("sift-ask-line");
+        for name in ["a.pdf", "b.pdf", "c.pdf", "new.pdf"] {
+            desk.download(name);
+        }
+        let mut sift = asking(&desk, LONG_AGO);
+        let arrived = row(&mut sift, "new.pdf");
+
+        assert!(sift.in_view(&names_of(&["a.pdf", "b.pdf"]), now()));
+        // A file that just arrived joins the line with no card in view.
+        assert!(sift.arrived(&[&arrived], now()));
+        // The view moved on before any of them had its turn. Not a file of the watched folder: passed over.
+        assert!(sift.in_view(&names_of(&["c.pdf", "b.pdf", "../outside.txt"]), now()));
+
+        assert!(sift.news_waits());
+        let line: Vec<(String, bool)> = std::iter::from_fn(|| sift.next_to_ask())
+            .map(|ask| (ask.name, ask.news))
+            .collect();
+        assert_eq!(
+            line,
+            [
+                ("c.pdf".to_owned(), false),
+                ("b.pdf".to_owned(), false),
+                ("new.pdf".to_owned(), true)
+            ]
+        );
+        // The card that left the view is asked about when it comes back.
+        assert!(row(&mut sift, "a.pdf").ask);
+
+        // With no model, nothing is worth asking about.
+        sift.asks(None);
+        assert!(!row(&mut sift, "a.pdf").ask);
+        assert!(!sift.in_view(&names_of(&["a.pdf"]), now()));
     }
 
     #[test]
     fn a_file_the_model_gave_no_answer_for_is_asked_about_again_later_or_with_another_model() {
         let desk = Desk::new("sift-ask-again");
         desk.download("devoir 4.docx");
-        let mut sift = desk.sift(LONG_AGO);
-        let rows = fresh(&mut sift);
+        desk.download("scan_0042.pdf");
+        let mut sift = asking(&desk, LONG_AGO);
         let start = now();
+        let both = names_of(&["devoir 4.docx", "scan_0042.pdf"]);
 
-        let ask = sift.next_to_ask(&rows, &model(), start).unwrap();
-        sift.answered(ask.files[0].key.clone(), Err(()), &model(), start);
+        // After no answer, the file that waited is not asked about either.
+        assert!(sift.in_view(&both, start));
+        let ask = sift.next_to_ask().unwrap();
+        sift.answered(ask.key, Err(()), &ask.folders, &model(), start);
+        assert!(sift.next_to_ask().is_none());
 
-        assert!(
-            sift.next_to_ask(&rows, &model(), start + Duration::from_secs(59))
-                .is_none()
-        );
-        let other = Model {
+        assert!(!sift.in_view(&both, start + Duration::from_secs(59)));
+        assert!(sift.in_view(&both, start + ASK_AGAIN));
+        let ask = sift.next_to_ask().unwrap();
+        sift.answered(ask.key, Err(()), &ask.folders, &model(), start);
+        assert!(!sift.in_view(&both, start));
+        // Another model is asked at once.
+        sift.asks(Some(Model {
             name: "small-one".to_owned(),
             ..model()
+        }));
+        assert!(sift.in_view(&both, start));
+    }
+
+    #[test]
+    fn a_file_is_asked_about_again_when_a_folder_or_a_keyword_changes() {
+        let mut desk = Desk::new("sift-ask-folders-change");
+        desk.download("plan de cours.pdf");
+        let mut sift = asking(&desk, LONG_AGO);
+        let name = names_of(&["plan de cours.pdf"]);
+        // Asks about the file, and has the model answer with this folder, not sure.
+        let answer = |sift: &mut Sift, folder: &str| {
+            assert!(sift.in_view(&name, now()));
+            let ask = sift.next_to_ask().unwrap();
+            let guessed = Guessed {
+                path: desk.term.join(folder),
+                sure: false,
+                reason: "a course plan".to_owned(),
+            };
+            sift.answered(ask.key, Ok(Some(guessed)), &ask.folders, &model(), now());
         };
-        assert!(sift.next_to_ask(&rows, &other, start).is_some());
-        sift.answered(rows[0].key(), Err(()), &model(), start);
-        assert!(sift.next_to_ask(&rows, &model(), start + ASK_AGAIN).is_some());
+
+        answer(&mut sift, "Physique");
+        let answered = row(&mut sift, "plan de cours.pdf");
+        assert_eq!(answered.choices[0].name, "Physique");
+        assert!(answered.choices[0].model.is_some() && !answered.ask);
+        // The same folders: not asked about twice.
+        assert!(!sift.in_view(&name, now()));
+
+        // A keyword is added to a folder, as the settings window does it: a line that names the folder alone.
+        let mut places = sift.places.clone();
+        places.folders.push(Source {
+            path: desk.term.join("English"),
+            inside: false,
+            name: String::new(),
+            keywords: vec!["anglais".to_owned()],
+        });
+        assert!(sift.set(places, None));
+
+        // The answer was for the folders as they were: it does not show, and the file is worth asking about again.
+        let changed = row(&mut sift, "plan de cours.pdf");
+        assert!(changed.ask && !changed.asking);
+        assert!(changed.choices.iter().all(|choice| choice.model.is_none()));
+        answer(&mut sift, "English");
+        let answered = row(&mut sift, "plan de cours.pdf");
+        assert_eq!(answered.choices[0].name, "English");
+        assert!(answered.choices[0].model.is_some() && !answered.ask);
+
+        // A folder made on the disk counts too. A move made before the new answer says nothing of the old one.
+        fs::create_dir(desk.term.join("Histoire")).unwrap();
+        assert!(row(&mut sift, "plan de cours.pdf").ask);
+        sift.file(&mut desk.log, "plan de cours.pdf", &desk.term.join("Chimie"), false)
+            .unwrap();
+        assert_eq!(desk.log.actions().unwrap()[0].reason, "You chose Chimie");
     }
 
     #[test]

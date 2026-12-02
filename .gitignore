@@ -6,6 +6,9 @@ dist
 # Logs
 *.log
 
+# Left by the Python test aids
+__pycache__
+
 # Editors and system files
 .idea
 .vscode

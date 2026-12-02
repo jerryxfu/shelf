@@ -4,10 +4,16 @@
 //! macOS makes it (Quick Look, the part of the system behind Finder's previews), in a process of its own. The
 //! picture comes back as PNG, ready for the page to show.
 //!
+//! The same part of the system gives a file's first page as a plain picture, large enough to read. Sift reads the
+//! text in it (`sift/inside.rs`) for the kinds of file it cannot read in any other way.
+//!
 //! On Windows there is no picture yet: the page draws a plain icon. Windows has one call for this too
 //! (`IShellItemImageFactory`), to write once Shelf has run there.
 
 use std::path::Path;
+
+#[cfg(target_os = "macos")]
+pub use platform::{Picture, first_page};
 
 /// The picture of the file at `path`, as PNG, in a square of `points` by `points`. `scale` is how many pixels the
 /// screen has per point: 2 on a Retina screen.
@@ -24,14 +30,15 @@ pub fn png(path: &Path, points: f64, scale: f64) -> Option<Vec<u8>> {
 mod platform {
     use std::{path::Path, sync::mpsc, time::Duration};
 
+    pub use objc2_quick_look_thumbnailing::QLThumbnailRepresentation as Picture;
+
     use block2::RcBlock;
     use objc2::{AnyThread, rc::autoreleasepool, runtime::AnyObject};
     use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep};
     use objc2_core_foundation::CGSize;
     use objc2_foundation::{NSDictionary, NSError, NSString, NSURL};
     use objc2_quick_look_thumbnailing::{
-        QLThumbnailGenerationRequest, QLThumbnailGenerationRequestRepresentationTypes, QLThumbnailGenerator,
-        QLThumbnailRepresentation,
+        QLThumbnailGenerationRequest, QLThumbnailGenerationRequestRepresentationTypes as Kinds, QLThumbnailGenerator,
     };
 
     /// How long to wait for the system. A picture takes about 10 ms. A file kept in the cloud and not downloaded
@@ -39,6 +46,34 @@ mod platform {
     const WAIT: Duration = Duration::from_secs(3);
 
     pub fn png(path: &Path, points: f64, scale: f64) -> Option<Vec<u8>> {
+        // As Finder draws it: a page with its shadow, a photo with round corners, in a square of its own. The best
+        // there is: a real preview where the system can make one, the kind's icon otherwise.
+        picture(path, points, scale, Kinds::All, true, WAIT, encode)
+    }
+
+    /// The first page of the file at `path` as a plain picture, `side` pixels on its longer side, handed to `read`.
+    /// Gives what `read` gives. `None` when the system can draw no page for this kind of file, or when the two
+    /// together take longer than `wait`.
+    pub fn first_page<T: Send + 'static>(
+        path: &Path,
+        side: f64,
+        wait: Duration,
+        read: impl Fn(&Picture) -> Option<T> + 'static,
+    ) -> Option<T> {
+        // A real page only: the icon of the file's kind has nothing to read.
+        picture(path, side, 1.0, Kinds::Thumbnail, false, wait, read)
+    }
+
+    /// Asks Quick Look for a picture of the file, and gives what `then` makes of it.
+    fn picture<T: Send + 'static>(
+        path: &Path,
+        points: f64,
+        scale: f64,
+        kinds: Kinds,
+        as_in_finder: bool,
+        wait: Duration,
+        then: impl Fn(&Picture) -> Option<T> + 'static,
+    ) -> Option<T> {
         // The system answers later, on a thread of its own. A channel carries the answer back to this one.
         let (answer, answered) = mpsc::channel();
 
@@ -52,20 +87,18 @@ mod platform {
                     &url,
                     CGSize::new(points, points),
                     scale,
-                    // The best there is: a real preview where the system can make one, the kind's icon otherwise.
-                    QLThumbnailGenerationRequestRepresentationTypes::All,
+                    kinds,
                 )
             };
-            // As Finder draws it: a page with its shadow, a photo with round corners, in a square of its own.
             // Safe: a plain setter.
-            unsafe { request.setIconMode(true) };
+            unsafe { request.setIconMode(as_in_finder) };
 
             // What macOS calls when the picture is ready, or when there is none.
-            let ready = RcBlock::new(move |picture: *mut QLThumbnailRepresentation, _error: *mut NSError| {
+            let ready = RcBlock::new(move |picture: *mut Picture, _error: *mut NSError| {
                 // Safe: the pointer is null or a picture that lives until this call returns, and it is not kept.
-                let png = unsafe { picture.as_ref() }.and_then(encode);
+                let made = unsafe { picture.as_ref() }.and_then(&then);
                 // Nobody listens any more when the wait was too long. That is fine.
-                let _ = answer.send(png);
+                let _ = answer.send(made);
             });
             // Safe: the request and the block both live until the call returns, and macOS keeps its own copy of
             // the block for later.
@@ -76,11 +109,11 @@ mod platform {
             Some(())
         })?;
 
-        answered.recv_timeout(WAIT).ok().flatten()
+        answered.recv_timeout(wait).ok().flatten()
     }
 
     /// A picture from Quick Look as the bytes of a PNG file.
-    fn encode(picture: &QLThumbnailRepresentation) -> Option<Vec<u8>> {
+    fn encode(picture: &Picture) -> Option<Vec<u8>> {
         autoreleasepool(|_| {
             // Safe: a plain getter.
             let image = unsafe { picture.CGImage() };

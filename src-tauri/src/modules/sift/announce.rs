@@ -236,6 +236,7 @@ mod tests {
             arrived: 1000,
             choices,
             asking: false,
+            ask: false,
         }
     }
 

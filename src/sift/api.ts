@@ -35,8 +35,10 @@ export type SiftFile = {
     arrived: number;
     /** Every folder to file into, the ones named in the file's name first. */
     choices: Choice[];
-    /** Whether a model is being asked where the file goes. The core says "look again" when it has answered. */
+    /** Whether a model is being asked where the file goes, or the file waits for its turn. */
     asking: boolean;
+    /** Whether the file is worth asking a model about. The page says so when its card comes into view. */
+    ask: boolean;
 };
 
 /** A hidden file: one line, with no folders to offer. */
@@ -69,6 +71,13 @@ export type Listing =
 
 /** Looks at the folders now. */
 export const listFiles = () => invoke<Listing>("sift_list");
+
+/**
+ * Says which cards are in view, by the names of their files, in the order they show. The core asks a model about the
+ * ones worth asking about, one at a time, and says "look again" at each answer. A file whose card left the view
+ * before its turn is not asked about.
+ */
+export const seeFiles = (names: string[]) => invoke<void>("sift_in_view", {names});
 
 /**
  * Something changed in the watched folder: a file arrived, left, or was renamed. The core watches it
@@ -215,3 +224,9 @@ export const setAutoMove = (on: boolean) => inTurn(() => invoke<SiftSetup>("sift
  * model said, and how long it took. Rejects with one line when no answer came.
  */
 export const tryModel = () => invoke<string>("sift_try_model");
+
+/**
+ * How often the model's guess was the folder a file went to, in one line, counted from the action log: "The model
+ * was right 12 times out of 15."
+ */
+export const modelTally = () => invoke<string>("sift_model_tally");

@@ -14,6 +14,7 @@ use tauri::{AppHandle, Emitter, Manager, ipc::Response};
 use super::{
     MODULE, SiftState,
     clues::Clues,
+    filing,
     folders::Folder,
     guess,
     listing::{self, Filed, Listing, Refused, Sift},
@@ -35,11 +36,18 @@ const PICTURE: f64 = 34.0;
 #[tauri::command(async)]
 pub fn sift_list(app: AppHandle) -> Result<Listing, String> {
     super::watch(&app);
-    let listing = with_sift(&app, |sift| Ok(sift.list(SystemTime::now())))?;
-    // The page shows them: no notification. A model is asked about the ones whose name gives no guess, and the
-    // page is told to look again when it answers.
+    let listing = super::list(&app).ok_or_else(off)?;
+    // The page shows them: no notification.
     super::looked(&app, &listing, false);
     Ok(listing)
+}
+
+/// Takes the cards that are in view on the page, by the names of their files, in the page's order. A model is
+/// asked about the ones worth asking about (`ask` in what `sift_list` answered), one at a time, and the page is
+/// told to look again at each answer. A file whose card left the view before its turn is not asked about.
+#[tauri::command(async)]
+pub fn sift_in_view(app: AppHandle, names: Vec<String>) {
+    super::in_view(&app, &names);
 }
 
 /// Files a waiting file into a folder: one of those `sift_list` offered, given back as it was. Answers with what
@@ -225,6 +233,15 @@ pub fn sift_try_model(app: AppHandle) -> Result<String, String> {
         ),
         None => format!("\"{FILE}\": no folder. {took:.1} s."),
     })
+}
+
+/// How often the model's guess was the folder a file went to, in one line for the AI page. Counted from the action
+/// log each time, so it starts again when the log is cleared. It works with both modules off.
+#[tauri::command(async)]
+pub fn sift_model_tally(app: AppHandle) -> Result<String, String> {
+    let log = app.state::<Mutex<ActionLog>>();
+    let actions = (log.lock().unwrap().actions()).map_err(|error| format!("Shelf could not read its log: {error}"))?;
+    Ok(filing::tally_line(&filing::tally(&actions)))
 }
 
 /// The page as it is now, with whether Shelf may post notifications.

@@ -3,7 +3,7 @@ import {useCallback, useEffect, useState} from "react";
 import {type AiSetup, readAi, setModel, setServer, setSift} from "./api.ts";
 import {isMac} from "../platform.ts";
 import {Problem, Section, Switch, Title} from "../settings/controls.tsx";
-import {tryModel} from "../sift/api.ts";
+import {modelTally, tryModel} from "../sift/api.ts";
 
 type Props = {
     /** Changes each time the window comes to the front: the settings and the server are read again. */
@@ -25,8 +25,12 @@ export default function AiSettings({looks}: Props) {
     // What the Try button gave: the model's answer, or why none came.
     const [tried, setTried] = useState<{line: string; good: boolean} | "asking">();
 
+    // How often the model was right so far, in one line.
+    const [tally, setTally] = useState<string>();
+
     const read = useCallback(() => {
         readAi().then(setSetup, (error: unknown) => setNote(String(error)));
+        modelTally().then(setTally, () => setTally(undefined));
     }, []);
     useEffect(read, [read, looks]);
 
@@ -123,6 +127,7 @@ export default function AiSettings({looks}: Props) {
                     <span className="set_text">
                         <span>Sift</span>
                         <small>Guess a folder when the file's name gives none.</small>
+                        {tally && <small>{tally}</small>}
                     </span>
                     <Switch on={setup.sift} label="Sift" onChange={(on) => settle(setSift(on))}/>
                 </div>

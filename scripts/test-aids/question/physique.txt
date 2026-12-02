@@ -1,0 +1,8 @@
+Devoir 4 — Cinématique à deux dimensions
+Mécanique 203-NYA · À remettre le 12 décembre
+
+1. Un projectile est lancé avec une vitesse initiale de 20 m/s à un angle de 35° au-dessus de l'horizontale. Calculez la portée, la hauteur maximale et le temps de vol. Négligez la résistance de l'air.
+
+2. Une voiture accélère uniformément de 0 à 100 km/h en 8,0 s. Quelle distance parcourt-elle ?
+
+3. Tracez le graphique de la vitesse en fonction du temps pour un objet en chute libre.

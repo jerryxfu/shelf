@@ -2,6 +2,7 @@ import {type CSSProperties, useEffect, useLayoutEffect, useRef, useState} from "
 import {ArrowRight, Check, ChevronDown, EyeOff, LoaderCircle, Search, Sparkle, X} from "lucide-react";
 
 import type {Choice, SiftFile} from "./api.ts";
+import type {Watch} from "./inView.ts";
 import Preview from "./Preview.tsx";
 import {formatSize} from "../format.ts";
 import {fileManager} from "../platform.ts";
@@ -42,6 +43,8 @@ type CardProps = {
     busy?: string;
     /** One plain line under the card: what went wrong. */
     note?: string;
+    /** Follows whether the card is in view: a model is asked about a file when its card shows. */
+    watch: Watch;
     onOpen(open: boolean): void;
     onFile(folder: Choice): void;
     /** There when the line says that a file of the same name is in the way: moves this one next to it. */
@@ -52,7 +55,11 @@ type CardProps = {
 };
 
 /** A file that waits: its picture, its name, what it is, and the folders it can go to. */
-export function FileCard({file, older, open, busy, note, onOpen, onFile, onKeepBoth, onAside, onShow}: CardProps) {
+export function FileCard({
+    file, older, open, busy, note, watch, onOpen, onFile, onKeepBoth, onAside, onShow,
+}: CardProps) {
+    const card = useRef<HTMLLIElement>(null);
+    useEffect(() => (card.current ? watch(card.current, file.name) : undefined), [watch, file.name]);
     const meta = [kindOf(file.name), formatSize(file.size), whenOf(file.arrived)].filter(Boolean).join(" · ");
     // The folders as they are drawn. When a model answers, its folder moves to the front: not under the pointer,
     // where a click was about to land on another folder. The new order waits until the pointer has left the card.
@@ -67,7 +74,7 @@ export function FileCard({file, older, open, busy, note, onOpen, onFile, onKeepB
     };
 
     return (
-        <li>
+        <li ref={card}>
             <div className="sift_card" onPointerEnter={() => pointer(true)} onPointerLeave={() => pointer(false)}>
                 <div className="sift_head">
                     <Preview name={file.name} arrived={file.arrived}/>

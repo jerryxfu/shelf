@@ -12,3 +12,9 @@ export function formatSize(bytes: number): string {
     }
     return `${value < 100 ? value.toFixed(1) : Math.round(value)} ${UNITS[unit]}`;
 }
+
+/** A file's kind, by the end of its name: "PDF" for `lab.pdf`. */
+export function kindOf(name: string): string {
+    const end = name.includes(".") ? name.slice(name.lastIndexOf(".") + 1) : "";
+    return end && end.length <= 5 ? end.toUpperCase() : "File";
+}

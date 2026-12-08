@@ -1,7 +1,8 @@
 @use "../panel/frame" as *;
 
-// The room under the header: the view in front fills it, and so does the sheet of older downloads when it is up.
-$room: calc(100vh - #{$header});
+// The room under the header and the search bar: the view in front fills it, and so does the sheet of older
+// downloads when it is up.
+$room: calc(100vh - #{$header} - #{$search});
 
 .sift {
     // How long the sheet takes to come up or go down. None for someone who asked the system for less motion.
@@ -68,7 +69,9 @@ $room: calc(100vh - #{$header});
     overflow-y: auto;
     list-style: none;
 
-    .sift_sheet & {
+    // The list ends the view: in the sheet, and during a search, when there is no summary under it.
+    .sift_sheet &,
+    &--all {
         padding-bottom: 6px;
     }
 }
@@ -87,25 +90,6 @@ $room: calc(100vh - #{$header});
     gap: 1px;
     height: 43px;
     padding: 0 5px 0 6px;
-}
-
-// The file's picture, in a square of its own. Until it comes, and where the system gives none: a drawn icon.
-// The square, the room on its left and the room on its right add up to 43: the name starts at the same place
-// whatever the picture's size.
-.sift_preview {
-    display: grid;
-    place-items: center;
-    flex: none;
-    width: 34px;
-    height: 34px;
-    margin-right: 3px;
-    color: var(--text-2);
-
-    img {
-        display: block;
-        width: 100%;
-        height: 100%;
-    }
 }
 
 .sift_text {

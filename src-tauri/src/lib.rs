@@ -64,6 +64,19 @@ pub fn run() {
             shelf::commands::shelf_items,
             shelf::commands::shelf_add,
             shelf::commands::shelf_remove,
+            shelf::commands::shelf_open,
+            shelf::commands::shelf_preview,
+            shelf::commands::shelf_show,
+            shelf::commands::shelf_keep_as_group,
+            shelf::commands::shelf_move,
+            shelf::commands::shelf_move_to_new_group,
+            shelf::commands::shelf_rename_group,
+            shelf::commands::shelf_fold_group,
+            shelf::commands::shelf_remove_group,
+            shelf::commands::shelf_restore_group,
+            shelf::commands::shelf_open_group,
+            shelf::commands::shelf_front_app,
+            shelf::commands::shelf_add_open,
             sift::commands::sift_list,
             sift::commands::sift_in_view,
             sift::commands::sift_file,
@@ -169,7 +182,7 @@ fn start_modules(app: &AppHandle, settings: &Settings, data: &Path, settings_pro
     let system = System::current();
 
     if shelf::MODULE.runs(system, settings) {
-        shelf::start(app);
+        shelf::start(app, data);
     }
     // Before Sift, which asks it for a model at its first look.
     if ai::MODULE.runs(system, settings) {

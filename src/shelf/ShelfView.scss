@@ -2,9 +2,16 @@
 
 .shelf {
     display: flex;
+    // What a menu is placed against (Menu.tsx).
+    position: relative;
     flex: 1;
     flex-direction: column;
     min-height: 0;
+}
+
+// "No match on this tab." fills the room the list had, so that what is under it stays at the bottom.
+.shelf > .panel_none {
+    flex: 1;
 }
 
 .shelf_empty {
@@ -24,6 +31,30 @@
     }
 }
 
+// The list, and over it the outline that shows while files are held with no group.
+.shelf_body {
+    display: flex;
+    position: relative;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+}
+
+// The outline for "no group", on a shelf that has groups. It is the list's, not the panel's: the page gives it the
+// scroll bar's width as its right edge. The places that light up in the list are 6 from the list's edges, so 4 from
+// this line on the left, on the right and at the top. It takes no click and no drop: they go to what is under it.
+//
+// Its top corners are 2 rounder than the panel's: the line's inner curve is then 12, which is the 8 of a place that
+// lights up plus the 4 between them, so the two curves run side by side. Its bottom corners are the panel's own.
+.shelf_frame {
+    position: absolute;
+    z-index: 2;
+    inset: 0;
+    border-radius: ($radius + 2px) ($radius + 2px) $radius $radius;
+    box-shadow: inset 0 0 0 2px var(--accent);
+    pointer-events: none;
+}
+
 .shelf_list {
     flex: 1;
     margin: 0;
@@ -32,35 +63,416 @@
     list-style: none;
 }
 
+// A row, with the sizes of a file's line in Sift: 43 high, the picture in a square of 34 (`.panel_preview`).
 .shelf_row {
     display: flex;
     align-items: center;
-    gap: 8px;
-    height: 34px;
-    padding: 0 4px 0 8px;
-    border-radius: 7px;
+    gap: 1px;
+    height: 43px;
+    padding: 0 4px 0 6px;
+    border-radius: 8px;
 
     &:hover {
         background: var(--row-hover);
     }
 }
 
-.shelf_icon {
-    flex: none;
-    color: var(--text-2);
+.shelf_text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    line-height: 1.25;
 }
 
 .shelf_name {
-    flex: 1;
-    min-width: 0;
     overflow: hidden;
+    font-weight: 500;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
-.shelf_size {
-    flex: none;
+.shelf_meta {
+    overflow: hidden;
+    color: var(--text-2);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+
+    // Something needs a look: the file is not where it was.
+    &--warn {
+        color: var(--warn);
+    }
+}
+
+// A row whose file is gone: it stays, dimmed.
+.shelf_row--missing {
+    .shelf_name,
+    .panel_preview {
+        opacity: 0.5;
+    }
+}
+
+// The rows with no group, and the line under them, as one place: it lights up while files are held where a drop
+// gives them no group, on a shelf that has groups. The 6 under the line stay outside it. A tint and no line of
+// its own: the outline around the list is 4 away, and two lines that close read as one drawn twice.
+.shelf_loose {
+    border-radius: 8px;
+
+    ul {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+
+    &--on {
+        background: var(--accent-soft);
+    }
+}
+
+// The button a menu hangs from, while the menu shows.
+.shelf .panel_button[aria-expanded="true"] {
+    background: var(--row-hover);
+    color: var(--text);
+}
+
+// With no row out of a group: where a dropped file lands.
+.shelf_drop {
+    display: grid;
+    place-items: center;
+    height: 30px;
+    margin-bottom: 6px;
+    border: 1.5px dashed var(--line);
+    border-radius: 8px;
     color: var(--text-2);
     font-size: 12px;
-    font-variant-numeric: tabular-nums;
+
+    // Files are held where a drop lands here.
+    &--on {
+        border-color: var(--accent);
+        background: var(--accent-soft);
+        color: var(--text);
+    }
+}
+
+// Under the rows with no group: a quiet line that keeps them as a group, and the field it turns into.
+.shelf_keep {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    height: 26px;
+    margin: 0 0 6px;
+    padding: 0 4px 0 16px;
+    border: 0;
+    border-radius: 7px;
+    background: none;
+    color: var(--text-2);
+    font-size: 12px;
+    text-align: left;
+
+    svg {
+        flex: none;
+    }
+}
+
+button.shelf_keep:hover {
+    background: var(--row-hover);
+    color: var(--text);
+}
+
+// Where a group's name is typed.
+.shelf_field {
+    flex: 1;
+    min-width: 0;
+    height: 22px;
+    padding: 0 6px;
+    border: 0;
+    border-radius: 5px;
+    outline: 0;
+    background: var(--card);
+    box-shadow: 0 0 0 1.5px var(--accent);
+    color: var(--text);
+    cursor: text;
+    user-select: text;
+    -webkit-user-select: text;
+
+    &::placeholder {
+        color: var(--text-2);
+    }
+}
+
+// A group: a card, its head, its rows.
+.shelf_group {
+    margin-bottom: 6px;
+    padding-bottom: 2px;
+    border-radius: 10px;
+    background: var(--card);
+    box-shadow: 0 0 0 0.5px var(--line);
+
+    &--folded {
+        padding-bottom: 0;
+    }
+
+    // Files are held over the card: a drop puts them in this group. As the panel's own outline, which then is off.
+    &--receiving {
+        background: var(--accent-soft);
+        box-shadow: 0 0 0 2px var(--accent);
+    }
+
+    ul {
+        margin: 0;
+        padding: 0 2px;
+        list-style: none;
+    }
+}
+
+.shelf_group_head {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    height: 32px;
+    padding: 0 4px 0 3px;
+}
+
+// The arrow, the name and the count are one button: it folds the group.
+.shelf_fold {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    text-align: left;
+
+    b {
+        overflow: hidden;
+        font-weight: 600;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    i {
+        flex: none;
+        color: var(--text-2);
+        font-style: normal;
+        font-variant-numeric: tabular-nums;
+    }
+}
+
+.shelf_arrow {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 22px;
+    height: 22px;
+    color: var(--text-2);
+
+    svg {
+        transition: transform 0.12s;
+    }
+
+    .shelf_group--folded & svg {
+        transform: rotate(-90deg);
+    }
+}
+
+// A small quiet button with words on it: Open all, Undo.
+.shelf_word {
+    flex: none;
+    height: 22px;
+    padding: 0 7px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--text-2);
+    font-size: 12px;
+    white-space: nowrap;
+
+    &:hover {
+        background: var(--row-hover);
+        color: var(--text);
+    }
+
+    &:active {
+        background: var(--press);
+    }
+}
+
+// In a group with no row.
+.shelf_none {
+    margin: 0;
+    padding: 2px 10px 8px;
+    color: var(--text-2);
+    font-size: 12px;
+}
+
+// One line of news at the bottom: a group that was removed, with Undo, or what did not open.
+.shelf_say {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+    min-height: 32px;
+    margin: 0;
+    padding: 4px 6px 4px 12px;
+    border-top: 1px solid var(--line);
+    color: var(--text-2);
+    font-size: 12px;
+    line-height: 1.3;
+
+    span {
+        flex: 1;
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+
+    &--warn span {
+        color: var(--warn);
+    }
+}
+
+// The button at the bottom, while an Office app is in front: it adds every file open in that app.
+.shelf_foot {
+    flex: none;
+    padding: 6px;
+    border-top: 1px solid var(--line);
+
+    // Right under a line of news, the line's own rule is enough.
+    .shelf_say + & {
+        padding-top: 0;
+        border-top: 0;
+    }
+}
+
+.shelf_add {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    width: 100%;
+    height: 26px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 7px;
+    background: var(--fill);
+    font-size: 12px;
+    white-space: nowrap;
+
+    &:hover:enabled {
+        background: var(--press);
+    }
+
+    // While the app is asked.
+    &:disabled {
+        opacity: 0.55;
+    }
+}
+
+// While files are held over a list that is scrolled: where to drop them with no group. It is pinned to the top of
+// the list, inside the list's own 6 of room, and takes no room itself: nothing in the list moves. Being in the
+// list, it has the cards' own left and right edges, clear of the scroll bar.
+.shelf_pin {
+    position: sticky;
+    z-index: 3;
+    top: 0;
+    height: 0;
+}
+
+// The strip itself, as high as a row. It lies over what is under it.
+.shelf_land {
+    display: grid;
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+    place-items: center;
+    height: 43px;
+    border: 1.5px dashed var(--line);
+    border-radius: 8px;
+    background: var(--ground);
+    box-shadow: 0 4px 14px rgb(0 0 0 / 16%);
+    color: var(--text-2);
+    font-size: 12px;
+
+    // The pointer is not over a card: a drop lands here.
+    &--on {
+        border-color: var(--accent);
+        // The tint over the plain ground: the strip hides what is under it.
+        background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--ground);
+        color: var(--text);
+    }
+}
+
+// Under a menu, over everything else in the view: the click that closes the menu does nothing more.
+.shelf_veil {
+    position: absolute;
+    z-index: 4;
+    inset: 0;
+}
+
+// A menu (Menu.tsx).
+.shelf_menu {
+    position: absolute;
+    z-index: 5;
+    min-width: 156px;
+    max-width: 220px;
+    // A long list of groups scrolls inside the menu.
+    max-height: calc(100% - 8px);
+    padding: 4px;
+    overflow-y: auto;
+    border-radius: 9px;
+    background: var(--ground);
+    box-shadow: 0 0 0 0.5px var(--line), 0 8px 24px rgb(0 0 0 / 28%);
+    font-size: 12px;
+
+    button {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        width: 100%;
+        height: 24px;
+        padding: 0 8px;
+        border: 0;
+        border-radius: 5px;
+        background: none;
+        text-align: left;
+        white-space: nowrap;
+
+        span {
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        svg {
+            flex: none;
+        }
+
+        &:hover:enabled {
+            background: var(--accent);
+            color: #fff;
+        }
+
+        &:disabled {
+            color: var(--text-2);
+            opacity: 0.6;
+        }
+    }
+
+    hr {
+        margin: 4px 6px;
+        border: 0;
+        border-top: 1px solid var(--line);
+    }
+
+    small {
+        display: block;
+        padding: 3px 8px 2px;
+        color: var(--text-2);
+        font-size: 11px;
+    }
 }

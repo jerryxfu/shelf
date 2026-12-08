@@ -2,6 +2,8 @@
 
 import {invoke} from "@tauri-apps/api/core";
 
+import {on} from "../settings/api.ts";
+
 export type RunningModule = {
     /** The module's id in the core, such as "shelf". */
     id: string;
@@ -28,3 +30,9 @@ export type Theme = {
 
 /** The theme settings.json names, read now. */
 export const panelTheme = () => invoke<Theme>("panel_theme");
+
+/**
+ * The pointer came over the panel. The core says so on macOS, where the page itself only hears the pointer while
+ * the panel has the keyboard, which it seldom has.
+ */
+export const onPointerCame = (heard: () => void) => on("panel-pointer", heard);

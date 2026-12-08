@@ -1,0 +1,542 @@
+<!doctype html>
+<!--
+  Shelf: decks (groups of rows) in the Shelf tab, first design round (6 Dec 2026). A clickable mock-up, not code to copy.
+
+  What it shows, next to the shelf as built (a plain list of rows, forgotten when Shelf quits):
+  - Rows with no group at the top, as today. Under them, a line that keeps them as a group with a name.
+  - A group: a name, a fold, "Open all", and a menu to rename or remove it. Removing has an Undo.
+  - A click on a row opens the file. A row whose file is gone stays, and says "Could not find".
+  - A button at the bottom that puts every file open in the Office app in front on the shelf, with the question
+    macOS asks the first time. A file that is on the shelf already is not added twice.
+  - A row carries a menu and, at its right end, the X that removes it.
+  - A row is drawn as a file is in Sift: its picture as Finder shows it, its name, and under it its kind and size.
+
+  Changed after Jerry's first look. Two panels compared two buttons on a row with one menu: the menu was chosen,
+  with the X kept outside it. The button always adds every open file, and says so. A count on it was drawn and
+  dropped: Shelf would have had to ask the app each time the panel opens. The rows got Sift's pictures.
+
+  The interface says "group", chosen after the round: a PowerPoint file is also called a deck. The idea keeps
+  the name Decks, and so does the code of this drawing.
+
+  The file pictures are drawings.
+
+  All names are made up.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shelf: decks, design round 1</title>
+<style>
+  :root { color-scheme: light dark; --page: #ececf0; --ink: #1d1d1f; --ink-2: #6e6e73; --seg: rgb(0 0 0 / 7%); --seg-on: #fff; }
+  @media (prefers-color-scheme: dark) {
+    :root { --page: #161618; --ink: #f5f5f7; --ink-2: #a1a1a6; --seg: rgb(255 255 255 / 10%); --seg-on: #636366; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 20px 12px 40px; background: var(--page); color: var(--ink);
+    font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+  button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: default; }
+
+  .top { max-width: 760px; margin: 0 auto 18px; }
+  .top h1 { margin: 0 0 2px; font-size: 17px; font-weight: 600; }
+  .top p { margin: 0 0 12px; color: var(--ink-2); }
+  .tools { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 8px 12px; }
+  .tools label { color: var(--ink-2); }
+  .seg { display: inline-flex; flex-wrap: wrap; padding: 2px; border-radius: 8px; background: var(--seg); justify-self: start; }
+  .seg button { padding: 3px 12px; border-radius: 6px; color: var(--ink-2); }
+  .seg button[aria-pressed="true"] { background: var(--seg-on); color: var(--ink); box-shadow: 0 0 0 .5px rgb(0 0 0 / 14%), 0 1px 2px rgb(0 0 0 / 14%); }
+  .again { justify-self: start; padding: 3px 12px; border-radius: 8px; background: var(--seg); }
+
+  .stage { display: flex; flex-wrap: wrap; justify-content: center; gap: 26px 22px; }
+  .way { width: 364px; max-width: 100%; }
+  .way h2 { margin: 0 0 2px; font-size: 14px; font-weight: 600; }
+  .way > p { margin: 0 0 10px; color: var(--ink-2); min-height: 2.9em; }
+  .desk { position: relative; padding: 24px 22px 14px; border-radius: 18px; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .desk[data-scheme="light"] { background: linear-gradient(135deg, #aebfe6, #e6c3d6 55%, #f2dbb8); }
+  .desk[data-scheme="dark"] { background: linear-gradient(135deg, #1b2748, #3d2545 55%, #46331f); }
+
+  .notes { max-width: 760px; margin: 30px auto 0; }
+  .notes h2 { font-size: 14px; margin: 22px 0 6px; }
+  .notes ul { margin: 0; padding-left: 18px; }
+  .notes li { margin: 3px 0; }
+
+  /* ---------- colours, as in the Sift rounds ---------- */
+  [data-scheme="light"] > * {
+    --text: #1d1d1f; --text-2: #6e6e73; --line: rgb(0 0 0 / 12%);
+    --hover: rgb(0 0 0 / 6%); --press: rgb(0 0 0 / 12%); --fill: rgb(0 0 0 / 6%);
+    --card: rgb(255 255 255 / 58%); --material: rgb(246 246 248 / 80%); --solid: #f5f5f7; --field: #fff;
+    --accent: #0071e3; --ok: #248a3d; --warn: #b25000;
+    --paper: #fff; --paper-line: rgb(0 0 0 / 24%);
+  }
+  [data-scheme="dark"] > * {
+    --text: #f5f5f7; --text-2: #a1a1a6; --line: rgb(255 255 255 / 14%);
+    --hover: rgb(255 255 255 / 8%); --press: rgb(255 255 255 / 16%); --fill: rgb(255 255 255 / 10%);
+    --card: rgb(255 255 255 / 7%); --material: rgb(38 38 42 / 80%); --solid: #2a2a2e; --field: rgb(255 255 255 / 8%);
+    --accent: #0a84ff; --ok: #30d158; --warn: #ff9f0a;
+    --paper: #f2f2f4; --paper-line: rgb(0 0 0 / 40%);
+  }
+
+  /* ---------- the panel, as built ---------- */
+  .panel { position: relative; width: 320px; height: 460px; flex: none; display: flex; flex-direction: column;
+    overflow: hidden; border-radius: 12px; color: var(--text); background: var(--material);
+    -webkit-backdrop-filter: blur(30px) saturate(1.6); backdrop-filter: blur(30px) saturate(1.6);
+    box-shadow: 0 0 0 .5px var(--line), 0 14px 40px rgb(0 0 0 / 28%); user-select: none; -webkit-user-select: none; }
+  .header { display: flex; align-items: center; gap: 4px; flex: none; height: 36px; padding: 0 8px; border-bottom: 1px solid var(--line); }
+  .tab { display: flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 6px; color: var(--text-2); }
+  .tab.on { background: var(--hover); color: var(--text); font-weight: 600; }
+  .tab .count { color: var(--text-2); font-weight: 400; font-variant-numeric: tabular-nums; }
+  .n { min-width: 17px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 11px;
+    font-weight: 600; line-height: 17px; text-align: center; }
+  .ib { display: grid; place-items: center; flex: none; width: 22px; height: 22px; border-radius: 6px; color: var(--text-2); }
+  .ib:hover, .ib[data-anchor] { background: var(--hover); color: var(--text); }
+  .ib:active { background: var(--press); }
+  .list { flex: 1; min-height: 0; margin: 0; padding: 6px; overflow-y: auto; list-style: none; }
+
+  /* A row, with the sizes of a file's line in Sift as built: 43 high, the picture in a square of 34. */
+  .r { display: flex; align-items: center; gap: 1px; height: 43px; padding: 0 4px 0 6px; border-radius: 8px; }
+  .r:hover { background: var(--hover); }
+  .pv { display: grid; place-items: center; flex: none; width: 34px; height: 34px; margin-right: 3px; color: var(--text-2); }
+  .pv .pic { display: block; width: 32px; height: 32px; }
+  .pv .plain { stroke-width: 1.25; }
+  .txt { display: flex; flex-direction: column; flex: 1; min-width: 0; line-height: 1.25; }
+  .r .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+  .r .meta { overflow: hidden; color: var(--text-2); font-size: 11px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+  /* ---------- new in this round ---------- */
+  /* A row that just came in. */
+  .r.new { animation: land 1.2s ease-out; }
+  @keyframes land { from { background: color-mix(in srgb, var(--accent) 22%, transparent); } }
+  /* A row whose file is gone: it stays, and says so in orange. */
+  .r.gone .name, .r.gone .pv { opacity: .5; }
+  .r .meta.warn { color: var(--warn); }
+  /* With no row out of a deck: where a dropped file lands. */
+  .drop { display: grid; place-items: center; height: 30px; margin-bottom: 6px; border: 1.5px dashed var(--line); border-radius: 8px;
+    color: var(--text-2); font-size: 12px; }
+  /* Under the rows with no deck: keep them as a deck. */
+  .keep { display: flex; align-items: center; gap: 6px; width: 100%; height: 26px; margin: 0 0 6px; padding: 0 4px 0 16px;
+    border-radius: 7px; color: var(--text-2); font-size: 12px; text-align: left; }
+  button.keep:hover { background: var(--hover); color: var(--text); }
+  .field { flex: 1; min-width: 0; height: 22px; padding: 0 6px; border: 0; border-radius: 5px; outline: 0; background: var(--field);
+    color: var(--text); font: inherit; box-shadow: 0 0 0 1.5px var(--accent); }
+  /* A deck: a card, its head, its rows. */
+  .deck { margin-bottom: 6px; padding: 0 0 2px; border-radius: 10px; background: var(--card); box-shadow: 0 0 0 .5px var(--line); }
+  .deck.shut { padding-bottom: 0; }
+  .dh { display: flex; align-items: center; gap: 2px; height: 32px; padding: 0 4px 0 3px; }
+  .fold { display: flex; align-items: center; gap: 4px; flex: 1; min-width: 0; height: 100%; text-align: left; }
+  .fold svg { flex: none; color: var(--text-2); }
+  .deck.shut .fold svg { transform: rotate(-90deg); }
+  .fold b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  .fold i { flex: none; color: var(--text-2); font-style: normal; font-variant-numeric: tabular-nums; }
+  .tb { flex: none; height: 22px; padding: 0 7px; border-radius: 6px; color: var(--text-2); font-size: 12px; white-space: nowrap; }
+  .tb:hover { background: var(--hover); color: var(--text); }
+  .tb:active { background: var(--press); }
+  .deck ul { margin: 0; padding: 0 2px; list-style: none; }
+  .none { padding: 2px 10px 8px; color: var(--text-2); font-size: 12px; }
+  /* One line of news above the button: what could not be done, or what was removed, with Undo. */
+  .say { display: flex; align-items: center; gap: 4px; flex: none; min-height: 32px; padding: 4px 6px 4px 12px;
+    border-top: 1px solid var(--line); color: var(--text-2); font-size: 12px; line-height: 1.3; }
+  .say span { flex: 1; min-width: 0; }
+  .say.warn span { color: var(--warn); }
+  /* The button that asks the app in front. */
+  .foot { flex: none; padding: 6px; border-top: 1px solid var(--line); }
+  .say + .foot { border-top: 0; padding-top: 0; }
+  .add { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; height: 26px; border-radius: 7px; background: var(--fill); }
+  .add:hover { background: var(--press); }
+  /* A menu. */
+  .pop { position: absolute; z-index: 5; min-width: 156px; max-width: 220px; padding: 4px; border-radius: 9px; background: var(--solid);
+    box-shadow: 0 0 0 .5px var(--line), 0 8px 24px rgb(0 0 0 / 28%); font-size: 12px; }
+  .pop button { display: flex; align-items: center; gap: 7px; width: 100%; height: 24px; padding: 0 8px; border-radius: 5px; text-align: left; white-space: nowrap; }
+  .pop button span { overflow: hidden; text-overflow: ellipsis; }
+  .pop button svg { flex: none; }
+  .pop button:hover { background: var(--accent); color: #fff; }
+  .pop hr { margin: 4px 6px; border: 0; border-top: 1px solid var(--line); }
+  .pop small { display: block; padding: 3px 8px 2px; color: var(--text-2); font-size: 11px; }
+  /* What the app would do, said under the panel. Not part of the panel. */
+  .did { min-height: 2.7em; max-width: 320px; color: var(--text); font-size: 12px; text-align: center; opacity: .8; }
+  /* The question macOS asks, the first time an app is asked. */
+  .ask { position: absolute; z-index: 9; top: 150px; left: 50%; width: 260px; margin-left: -130px; padding: 18px 16px 14px; border-radius: 16px;
+    color: var(--text); background: var(--solid); box-shadow: 0 0 0 .5px var(--line), 0 18px 50px rgb(0 0 0 / 45%); text-align: center; }
+  .ask .app { display: grid; place-items: center; width: 44px; height: 44px; margin: 0 auto 10px; border-radius: 11px; color: #fff;
+    background: linear-gradient(160deg, #7a8cf0, #b37ae6); }
+  .ask b { display: block; margin-bottom: 6px; font-weight: 600; }
+  .ask p { margin: 0 0 12px; color: var(--text-2); font-size: 11px; line-height: 1.35; }
+  .ask div { display: flex; gap: 8px; }
+  .ask button { flex: 1; height: 28px; border-radius: 7px; background: var(--fill); }
+  .ask button:hover { background: var(--press); }
+  .ask button.yes { background: var(--accent); color: #fff; }
+</style>
+</head>
+<body>
+
+<div class="top">
+  <h1>Decks in the Shelf tab, round 1</h1>
+  <p>Click anything. Nothing here is the real app, and all names are made up.</p>
+  <div class="tools">
+    <label>Look</label>
+    <div class="seg" data-set="scheme"><button data-v="light">Light</button><button data-v="dark">Dark</button></div>
+    <label>App in front</label>
+    <div class="seg" data-set="app"><button data-v="PowerPoint">PowerPoint</button><button data-v="Word">Word</button><button data-v="Preview">Preview</button><button data-v="Finder">Finder</button></div>
+    <label></label>
+    <button class="again" data-act="again">Start over</button>
+  </div>
+</div>
+
+<div class="stage">
+  <section class="way">
+    <h2>The Shelf tab</h2>
+    <p>PowerPoint was asked before. Word was not: its button brings the question from macOS.</p>
+    <div class="desk"><div class="panel" data-way="b"></div><div class="did"></div></div>
+  </section>
+</div>
+
+<div class="notes">
+  <h2>What to try</h2>
+  <ul>
+    <li>Click a row: the line under the panel says what would open.</li>
+    <li>"Add all open in PowerPoint". Click it again: nothing is added twice. Take a new row off with its X, click again: only that one comes back.</li>
+    <li>"Keep these as a group…", type a name, Enter.</li>
+    <li>Put Word in front and click its button: macOS asks. One of Word's files is not on this Mac.</li>
+    <li>"Start over", then answer "Don't Allow".</li>
+    <li>A row's menu: Open, Show in Finder, and the groups to move it to.</li>
+    <li>A group's menu: Rename, and Remove the group, then Undo.</li>
+    <li>"Formules.pdf" in Physique: its file is gone.</li>
+  </ul>
+  <h2>Choices made in the drawing, to judge</h2>
+  <ul>
+    <li>The number next to "Shelf" counts only the rows with no group. Rows in a group are kept for months, and would make the number mean nothing.</li>
+    <li>Files always land with no group, at the top. A group is made from them afterwards.</li>
+    <li>A new group goes first, right where its rows were.</li>
+    <li>The button shows only when the app in front can be asked. Shelf asks nothing before the click.</li>
+    <li>A row whose file is gone stays, in orange. Today the shelf drops it without a word.</li>
+    <li>A row is as high as a file's line in Sift, 43 against 34 today. The size went under the name, which leaves the name more room.</li>
+    <li>Removing a group takes its rows off the shelf. The files stay where they are.</li>
+  </ul>
+  <h2>Not drawn</h2>
+  <ul>
+    <li>Dropping a file from Finder straight onto a group.</li>
+    <li>Dragging a row out, which stays as built.</li>
+    <li>Changing the order of rows and groups.</li>
+  </ul>
+</div>
+
+<script>
+  const glyph = (d, s, c) => '<svg' + (c ? ' class="' + c + '"' : '') + ' width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" ' +
+    'stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
+  const G = {
+    x: (s, c) => glyph('<path d="M18 6 6 18M6 6l12 12"/>', s, c),
+    find: (s, c) => glyph('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/>', s, c),
+    down: (s, c) => glyph('<path d="m6 9 6 6 6-6"/>', s, c),
+    check: (s, c) => glyph('<path d="M20 6 9 17l-5-5"/>', s, c),
+    plus: (s, c) => glyph('<path d="M5 12h14M12 5v14"/>', s, c),
+    more: (s, c) => glyph('<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>', s, c),
+    file: (s, c) => glyph('<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>', s, c),
+    open: (s, c) => glyph('<path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>', s, c),
+    pen: (s, c) => glyph('<path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>', s, c),
+    inbox: (s, c) => glyph('<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>', s, c),
+    layers: (s, c) => glyph('<path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/>' +
+      '<path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/>' +
+      '<path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/>', s, c),
+    sliders: (s, c) => glyph('<path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/>', s, c),
+    shelf: (s, c) => glyph('<path d="M3 7h18M3 17h18M6 7V3M12 7V4M17 7V2M7 17v-5M13 17v-6"/>', s, c),
+  };
+  const esc = t => String(t).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+
+  // The apps Shelf can ask, and what each has open. `away`: a file that is not in a OneDrive folder on this Mac.
+  const OPEN = {
+    PowerPoint: [{n: 'Persuasive speech.pptx', s: '3.1 MB'}, {n: 'Novel study.pptx', s: '1.8 MB'}, {n: 'Debate rules.pptx', s: '940 KB'}],
+    Word: [{n: 'essay draft v2.docx', s: '52 KB'}, {n: 'reading notes.docx', s: '18 KB', away: true}],
+  };
+  // The file pictures, drawn. In the app they are the ones Finder shows.
+  const page = inner => '<rect x="5.5" y="1.5" width="21" height="29" rx="1.5" fill="var(--paper)" stroke="var(--paper-line)"/>' + inner;
+  const lines = (ys, w, c) => ys.map(y => '<rect x="8.5" y="' + y + '" width="' + w + '" height="1.3" fill="' + (c || '#b4b4ba') + '"/>').join('');
+  const office = (letter, light, mid, dark) => '<rect x="8.5" y="1.5" width="20" height="25" rx="3" fill="var(--paper)" stroke="var(--paper-line)"/>' +
+    '<rect x="13" y="5.5" width="11" height="4" fill="' + light + '"/><rect x="13" y="10.5" width="11" height="4" fill="' + mid + '"/>' +
+    '<rect x="2" y="15" width="15" height="15" rx="3.5" fill="' + dark + '"/>' +
+    '<text x="9.5" y="26.6" font-size="11.5" font-weight="700" fill="#fff" text-anchor="middle" font-family="-apple-system, sans-serif">' + letter + '</text>';
+  const PICS = {
+    pdf: page('<rect x="8.5" y="5" width="11" height="2.4" fill="#3a3a3c"/>' + lines([10, 13], 15) +
+      '<rect x="8.5" y="17" width="15" height="9" fill="#d5e6ff"/><path d="m9.5 24.5 4-4 3 2.5 5.5-5" fill="none" stroke="#2f7cf6" stroke-width="1.3"/>'),
+    png: '<rect x="2.5" y="5.5" width="27" height="21" rx="2.5" fill="#8cc4ff"/><circle cx="22" cy="12" r="3" fill="#ffd55c"/>' +
+      '<path d="M2.5 24 10 15l6 6 4-3.5 9.5 8V24a2.5 2.5 0 0 1-2.5 2.5H5A2.5 2.5 0 0 1 2.5 24Z" fill="#2f8f63"/>',
+    docx: office('W', '#5cb5ff', '#2f86f0', '#1b5dc4'),
+    pptx: office('P', '#ffab8a', '#f0703f', '#c43e1c'),
+    xlsx: office('X', '#7fdca4', '#33b56d', '#107c41'),
+  };
+  const kindOf = name => name.split('.').pop().toUpperCase();
+  const pic = name => '<svg class="pic" viewBox="0 0 32 32" aria-hidden="true">' + PICS[name.split('.').pop()] + '</svg>';
+  const OPENS_IN = {pptx: 'PowerPoint', docx: 'Word', xlsx: 'Excel', pdf: 'Preview', png: 'Preview'};
+  const appOf = name => OPENS_IN[name.split('.').pop()] || 'its app';
+
+  let ID = 0, S;
+  const item = (n, s, gone) => ({id: ++ID, n, s, gone: !!gone});
+  // What is kept from one start to the next: the tools at the top of the page.
+  const KEPT = {scheme: matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light', app: 'PowerPoint'};
+
+  function again() {
+    S = {
+      loose: [item('IMG_2291.png', '2.4 MB'), item('budget.xlsx', '31 KB')],
+      decks: [
+        {id: ++ID, name: 'English', open: true, items: [item('Macbeth - act 3.pptx', '4.2 MB'), item('Poetry devices.pptx', '2.7 MB'), item('Essay structure.pptx', '1.1 MB')]},
+        {id: ++ID, name: 'Physique', open: true, items: [item('Labo 4 - pendule.pdf', '1.2 MB'), item('Formules.pdf', '', true)]},
+      ],
+      allowed: {PowerPoint: true},   // per app: true, false, or not asked yet
+      naming: null,  // {way}: the rows with no deck are being given a name
+      rename: null,  // {way, id}: a deck's name is being typed
+      menu: null,    // {way, kind: 'row' | 'deck', id}
+      ask: null,     // {way, app}: macOS's question shows
+      say: null,     // {text, warn, undo}
+      undo: null,    // {deck, at}
+      did: '',
+    };
+  }
+
+  /** Where a row is: its list, its place in it, and its deck if it has one. */
+  function where(id) {
+    let at = S.loose.findIndex(it => it.id === id);
+    if (at >= 0) return {list: S.loose, at, it: S.loose[at], deck: null};
+    for (const deck of S.decks) {
+      at = deck.items.findIndex(it => it.id === id);
+      if (at >= 0) return {list: deck.items, at, it: deck.items[at], deck};
+    }
+    return null;
+  }
+
+  const ib = (g, act, id, way, title, anchor) => '<button class="ib" data-act="' + act + '" data-id="' + id + '" data-way="' + way + '" title="' +
+    title + '" aria-label="' + title + '"' + (anchor ? ' data-anchor' : '') + '>' + G[g](13) + '</button>';
+  const menuIs = (way, kind, id) => S.menu && S.menu.way === way && S.menu.kind === kind && S.menu.id === id;
+
+  function row(it, way) {
+    let h = '<li class="r' + (it.gone ? ' gone' : '') + (it.fresh ? ' new' : '') + '" data-act="open" data-id="' + it.id + '" title="' +
+      (it.gone ? 'Could not find the file' : 'Click to open. Drag to take a copy out.') + '">' +
+      '<span class="pv">' + (it.gone ? G.file(26, 'plain') : pic(it.n)) + '</span>' +
+      '<span class="txt"><span class="name">' + esc(it.n) + '</span>' +
+      (it.gone ? '<span class="meta warn">Could not find</span>' : '<span class="meta">' + kindOf(it.n) + ' · ' + it.s + '</span>') + '</span>';
+    h += ib('more', 'menu-row', it.id, way, 'More', menuIs(way, 'row', it.id)) +
+      ib('x', 'remove', it.id, way, 'Remove from the shelf (the file stays where it is)');
+    return h + '</li>';
+  }
+
+  function keep(way) {
+    const n = S.loose.length;
+    if (S.naming && S.naming.way === way) {
+      return '<li class="keep">' + G.layers(13) + '<input class="field" placeholder="Name of the group" aria-label="Name of the group">' +
+        ib('check', 'name-ok', 0, way, 'Keep') + ib('x', 'name-x', 0, way, 'Cancel') + '</li>';
+    }
+    return '<li><button class="keep" data-act="keep" data-way="' + way + '">' + G.layers(13) +
+      (n === 1 ? 'Keep this as a group…' : 'Keep these ' + n + ' as a group…') + '</button></li>';
+  }
+
+  function deck(d, way) {
+    const typing = S.rename && S.rename.way === way && S.rename.id === d.id;
+    let h = '<li class="deck' + (d.open ? '' : ' shut') + '"><div class="dh">';
+    if (typing) {
+      h += '<span class="ib">' + G.down(13) + '</span><input class="field" value="' + esc(d.name) + '" placeholder="Name of the group" aria-label="Name of the group">' +
+        ib('check', 'name-ok', 0, way, 'Keep') + ib('x', 'name-x', 0, way, 'Cancel');
+    } else {
+      h += '<button class="fold" data-act="fold" data-id="' + d.id + '" title="' + (d.open ? 'Fold' : 'Unfold') + '">' +
+        '<span class="ib">' + G.down(13) + '</span><b>' + esc(d.name) + '</b><i>' + d.items.length + '</i></button>' +
+        (d.items.length ? '<button class="tb" data-act="open-all" data-id="' + d.id + '">Open all</button>' : '') +
+        ib('more', 'menu-deck', d.id, way, 'More', menuIs(way, 'deck', d.id));
+    }
+    h += '</div>';
+    if (d.open) h += d.items.length ? '<ul>' + d.items.map(it => row(it, way)).join('') + '</ul>' : '<div class="none">No file yet.</div>';
+    return h + '</li>';
+  }
+
+  function pop(way) {
+    if (!S.menu || S.menu.way !== way) return '';
+    const b = (g, act, label, more) => '<button data-act="' + act + '" data-id="' + S.menu.id + '"' + (more || '') + '>' + G[g](13) + '<span>' + label + '</span></button>';
+    if (S.menu.kind === 'deck') return '<div class="pop">' + b('pen', 'rename', 'Rename') + b('x', 'remove-deck', 'Remove the group', ' title="The files stay where they are"') + '</div>';
+
+    const w = where(S.menu.id);
+    let to = S.decks.filter(d => d !== w.deck).map(d => b('layers', 'move', esc(d.name), ' data-to="' + d.id + '"')).join('');
+    if (w.deck) to += b('inbox', 'move', 'No group', ' data-to="shelf"');
+    to += b('plus', 'move', 'New group…', ' data-to="new" data-way="' + way + '"');
+    return '<div class="pop">' + b('open', 'open', 'Open') + b('find', 'finder', 'Show in Finder') + '<hr><small>Move to</small>' + to + '</div>';
+  }
+
+  /** The files open in an app that are not on the shelf. */
+  function waiting(app) {
+    const have = new Set([...S.loose, ...S.decks.flatMap(d => d.items)].map(it => it.n));
+    return OPEN[app].filter(f => !have.has(f.n));
+  }
+
+  /** What the button says, or nothing when the app in front cannot be asked. */
+  const addLabel = () => (OPEN[KEPT.app] ? 'Add all open in ' + KEPT.app : '');
+
+  function panel(way) {
+    const n = S.loose.length;
+    let h = '<div class="header"><span class="tab on">Shelf' + (n ? ' <span class="count">' + n + '</span>' : '') + '</span>' +
+      '<span class="tab">Sift <span class="n">2</span></span><span style="flex:1"></span>' +
+      '<span class="ib">' + G.sliders(14) + '</span><span class="ib">' + G.x(14) + '</span></div><ul class="list">';
+    if (!n) h += '<li class="drop">Drop files here</li>';
+    h += S.loose.map(it => row(it, way)).join('');
+    if (n) h += keep(way);
+    h += S.decks.map(d => deck(d, way)).join('') + '</ul>';
+    if (S.say) {
+      h += '<div class="say' + (S.say.warn ? ' warn' : '') + '"><span>' + esc(S.say.text) + '</span>' +
+        (S.say.undo ? '<button class="tb" data-act="undo">Undo</button>' : '') + ib('x', 'say-x', 0, way, 'Close') + '</div>';
+    }
+    const label = addLabel();
+    if (label) {
+      h += '<div class="foot"><button class="add" data-act="add" data-way="' + way + '" title="Puts every file open in ' + KEPT.app +
+        ' on the shelf, but for those that are there already">' + G.plus(13) + label + '</button></div>';
+    }
+    return h + pop(way);
+  }
+
+  function ask(way) {
+    if (!S.ask || S.ask.way !== way) return '';
+    const app = 'Microsoft ' + S.ask.app;
+    return '<div class="ask"><div class="app">' + G.shelf(22) + '</div><b>“Shelf” wants access to control “' + app + '”.</b>' +
+      '<p>Allowing control will provide access to documents and data in “' + app + '”, and to perform actions within that app.<br><br>' +
+      'Shelf asks ' + app + ' which files are open, to put them on the shelf.</p>' +
+      '<div><button data-act="deny">Don’t Allow</button><button class="yes" data-act="allow">Allow</button></div></div>';
+  }
+
+  function render() {
+    document.querySelectorAll('.desk').forEach(desk => {
+      desk.dataset.scheme = KEPT.scheme;
+      const el = desk.querySelector('.panel'), way = el.dataset.way;
+      const scroll = el.querySelector('.list')?.scrollTop || 0;
+      el.innerHTML = panel(way);
+      el.querySelector('.list').scrollTop = scroll;
+      desk.querySelector('.ask')?.remove();
+      desk.insertAdjacentHTML('beforeend', ask(way));
+      desk.querySelector('.did').textContent = S.did ? 'In the app: ' + S.did :
+        (addLabel() ? 'Click a row, a group, or the button at the bottom.' :
+          KEPT.app + ' is in front: no button. ' + (KEPT.app === 'Preview' ? 'The icon in its title bar is dragged onto the panel.' : 'Files are dropped on the panel.'));
+
+      // The menu goes under its button, or over it when there is no room under.
+      const menu = el.querySelector('.pop'), anchor = el.querySelector('[data-anchor]');
+      if (menu && anchor) {
+        const p = el.getBoundingClientRect(), a = anchor.getBoundingClientRect();
+        let top = a.bottom - p.top + 2;
+        if (top + menu.offsetHeight > p.height - 4) top = Math.max(4, a.top - p.top - menu.offsetHeight - 2);
+        menu.style.top = top + 'px';
+        menu.style.right = (p.right - a.right) + 'px';
+      }
+    });
+    // A row flashes once, when it lands.
+    S.loose.forEach(it => { it.fresh = false; });
+    document.querySelectorAll('.seg').forEach(seg => seg.querySelectorAll('button').forEach(b => {
+      b.setAttribute('aria-pressed', String(KEPT[seg.dataset.set] === b.dataset.v));
+    }));
+    const field = document.querySelector('.field');
+    if (field) { field.focus(); field.select(); }
+  }
+
+  const tell = (text, warn, undo) => { S.say = {text, warn: !!warn, undo: !!undo}; };
+
+  /** Keeps the name being typed: for a new deck made of the rows with no deck, or for a deck that exists. */
+  function keepName(typed) {
+    const name = typed.trim();
+    if (S.naming) {
+      if (name && S.loose.length) {
+        S.decks.unshift({id: ++ID, name, open: true, items: S.loose});
+        S.loose = [];
+      }
+    } else if (S.rename) {
+      const d = S.decks.find(d => d.id === S.rename.id);
+      if (d) d.name = name || d.name || 'New group';
+    }
+    S.naming = S.rename = null;
+  }
+
+  function addFrom(app) {
+    const picked = waiting(app);
+    if (!picked.length) return tell('Already on the shelf.');
+    picked.filter(f => !f.away).forEach(f => S.loose.push({...item(f.n, f.s), fresh: true}));
+    const away = picked.find(f => f.away);
+    if (away) tell('Could not find ' + away.n + ' on this Mac.', true);
+    else if (picked.length < OPEN[app].length) S.did = 'adds ' + picked.length + ' of the ' + OPEN[app].length + ' open files. The others are on the shelf.';
+  }
+
+  const ACTS = {
+    again,
+    open(d) {
+      const {it} = where(+d.id);
+      if (it.gone) tell('Could not find ' + it.n + '.', true);
+      else S.did = 'opens ' + it.n + ' in ' + appOf(it.n) + '.';
+    },
+    finder(d) { S.did = 'shows ' + where(+d.id).it.n + ' in Finder.'; },
+    remove(d) { const w = where(+d.id); w.list.splice(w.at, 1); },
+    keep(d) { S.naming = {way: d.way}; },
+    'name-ok'() {},   // The name was kept already: see the click handler.
+    'name-x'() {},
+    fold(d) { const deck = S.decks.find(x => x.id === +d.id); deck.open = !deck.open; },
+    'open-all'(d) {
+      const deck = S.decks.find(x => x.id === +d.id), there = deck.items.filter(it => !it.gone), gone = deck.items.find(it => it.gone);
+      S.did = 'opens ' + there.length + (there.length === 1 ? ' file' : ' files') + ' of ' + deck.name + '.';
+      if (gone) tell('Could not find ' + gone.n + '.', true);
+    },
+    'menu-row'(d, was) { S.menu = was && was.kind === 'row' && was.id === +d.id && was.way === d.way ? null : {way: d.way, kind: 'row', id: +d.id}; },
+    'menu-deck'(d, was) { S.menu = was && was.kind === 'deck' && was.id === +d.id && was.way === d.way ? null : {way: d.way, kind: 'deck', id: +d.id}; },
+    move(d, was) {
+      const w = where(+d.id);
+      w.list.splice(w.at, 1);
+      if (d.to === 'shelf') S.loose.push(w.it);
+      else if (d.to === 'new') {
+        const made = {id: ++ID, name: '', open: true, items: [w.it]};
+        S.decks.unshift(made);
+        S.rename = {way: was.way, id: made.id};
+      } else {
+        const deck = S.decks.find(x => x.id === +d.to);
+        deck.items.push(w.it);
+        deck.open = true;
+      }
+    },
+    rename(d, was) { S.rename = {way: was.way, id: +d.id}; },
+    'remove-deck'(d) {
+      const at = S.decks.findIndex(x => x.id === +d.id), [deck] = S.decks.splice(at, 1);
+      S.undo = {deck, at};
+      tell('Removed ' + deck.name + '.', false, true);
+    },
+    undo() { if (S.undo) S.decks.splice(S.undo.at, 0, S.undo.deck); S.undo = null; },
+    'say-x'() {},
+    add(d) {
+      const app = KEPT.app;
+      if (S.allowed[app] === undefined) S.ask = {way: d.way, app};
+      else if (!S.allowed[app]) tell('Shelf does not have permission to ask ' + app + '.', true);
+      else addFrom(app);
+    },
+    allow() { const app = S.ask.app; S.allowed[app] = true; S.ask = null; addFrom(app); },
+    deny() { const app = S.ask.app; S.allowed[app] = false; S.ask = null; tell('Shelf does not have permission to ask ' + app + '.', true); },
+  };
+
+  document.addEventListener('click', event => {
+    const set = event.target.closest('.seg button');
+    if (set) {
+      KEPT[set.parentElement.dataset.set] = set.dataset.v;
+      if (set.parentElement.dataset.set === 'app') { S.did = ''; S.say = null; }
+      return render();
+    }
+    if (event.target.closest('.field')) return;
+
+    const el = event.target.closest('[data-act]'), act = el && el.dataset.act;
+    // A name being typed is kept by a click anywhere else, and dropped only by its X.
+    const field = document.querySelector('.field');
+    if (field) keepName(act === 'name-x' ? (S.naming ? '' : S.decks.find(d => d.id === S.rename.id)?.name || '') : field.value);
+
+    const was = S.menu;
+    S.menu = null;
+    if (!el) return render();
+    // While macOS asks, only its two buttons answer.
+    if (S.ask && act !== 'allow' && act !== 'deny' && act !== 'again') { S.menu = null; return render(); }
+    S.say = null;
+    S.did = '';
+    ACTS[act](el.dataset, was);
+    render();
+  });
+
+  document.addEventListener('keydown', event => {
+    if (!event.target.matches('.field')) return;
+    if (event.key === 'Enter') { keepName(event.target.value); render(); }
+    if (event.key === 'Escape') { keepName(S.naming ? '' : S.decks.find(d => d.id === S.rename.id)?.name || ''); render(); }
+  });
+
+  again();
+  render();
+</script>
+</body>
+</html>

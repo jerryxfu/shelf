@@ -12,5 +12,9 @@
 	<!-- The same for a folder kept in the cloud, such as OneDrive: the folders to file into may be in one. -->
 	<key>NSFileProviderDomainUsageDescription</key>
 	<string>Sift reads the names of the folders you listed and moves the files you choose into them.</string>
+	<!-- macOS asks before Shelf may ask another app anything. This is the sentence it shows the first time the
+	     shelf's button asks PowerPoint, Word or Excel which files are open. -->
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Shelf asks the app which files are open, to put them on the shelf.</string>
 </dict>
 </plist>

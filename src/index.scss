@@ -32,6 +32,10 @@
     --folder-5: #1aa5b8;
     --folder-6: #5856d6;
     --folder-7: #a2845e;
+    // One colour per word of the search, then from the start again: blue, purple, orange.
+    --word-0: #0071e3;
+    --word-1: #a550d8;
+    --word-2: #c2410c;
     // In the donut: the files that name no folder, and the hidden ones.
     --part-other: rgb(0 0 0 / 20%);
     --part-hidden: rgb(0 0 0 / 46%);
@@ -64,6 +68,9 @@
         --folder-5: #40c8e0;
         --folder-6: #7d7aff;
         --folder-7: #ac8e68;
+        --word-0: #0a84ff;
+        --word-1: #bf5af2;
+        --word-2: #ff9f0a;
         // Brighter than "other", not darker: a darker grey would not show on a dark ground.
         --part-other: rgb(255 255 255 / 22%);
         --part-hidden: rgb(255 255 255 / 52%);

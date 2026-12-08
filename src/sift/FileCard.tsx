@@ -1,10 +1,11 @@
 import {type CSSProperties, useEffect, useLayoutEffect, useRef, useState} from "react";
 import {ArrowRight, Check, ChevronDown, EyeOff, LoaderCircle, Search, Sparkle, X} from "lucide-react";
 
-import type {Choice, SiftFile} from "./api.ts";
+import {type Choice, previewOf, type SiftFile} from "./api.ts";
 import type {Watch} from "./inView.ts";
-import Preview from "./Preview.tsx";
-import {formatSize} from "../format.ts";
+import {formatSize, kindOf} from "../format.ts";
+import Preview from "../panel/Preview.tsx";
+import {Marked} from "../panel/Search.tsx";
 import {fileManager} from "../platform.ts";
 
 /** How many colours the folders share (--folder-0 and on, in index.scss). */
@@ -13,12 +14,6 @@ const COLOURS = 8;
 /** A folder's colour: by its place in the list of all the folders. After the last colour comes the first again. */
 export function colourOf(folder: Choice): string {
     return `var(--folder-${folder.place % COLOURS})`;
-}
-
-/** A file's kind, by the end of its name: "PDF" for `lab.pdf`. */
-function kindOf(name: string): string {
-    const end = name.includes(".") ? name.slice(name.lastIndexOf(".") + 1) : "";
-    return end && end.length <= 5 ? end.toUpperCase() : "File";
 }
 
 /** When a file arrived, in short: the time for today, the day otherwise, with the year when it is another one. */
@@ -35,6 +30,8 @@ function whenOf(arrived: number): string {
 
 type CardProps = {
     file: SiftFile;
+    /** The words of the search: the parts of the name that match them are marked. */
+    words: readonly string[];
     /** Whether this is an older download. A new file can be skipped, an older one hidden. */
     older: boolean;
     /** Whether every row of folder buttons shows, and not only the first. */
@@ -56,7 +53,7 @@ type CardProps = {
 
 /** A file that waits: its picture, its name, what it is, and the folders it can go to. */
 export function FileCard({
-    file, older, open, busy, note, watch, onOpen, onFile, onKeepBoth, onAside, onShow,
+    file, words, older, open, busy, note, watch, onOpen, onFile, onKeepBoth, onAside, onShow,
 }: CardProps) {
     const card = useRef<HTMLLIElement>(null);
     useEffect(() => (card.current ? watch(card.current, file.name) : undefined), [watch, file.name]);
@@ -77,9 +74,11 @@ export function FileCard({
         <li ref={card}>
             <div className="sift_card" onPointerEnter={() => pointer(true)} onPointerLeave={() => pointer(false)}>
                 <div className="sift_head">
-                    <Preview name={file.name} arrived={file.arrived}/>
+                    {/* The moment it arrived, with the name, tells this file from a later one of the same name. */}
+                    <Preview id={`sift/${file.arrived}/${file.name}`}
+                             ask={(scale) => previewOf(file.name, scale)}/>
                     <span className="sift_text">
-                        <span className="sift_name" title={file.path}>{file.name}</span>
+                        <span className="sift_name" title={file.path}><Marked name={file.name} words={words}/></span>
                         <span className="sift_meta">
                             {meta}
                             {file.asking && (
@@ -194,12 +193,14 @@ function Folders({name, choices, open, busy, onOpen, onFile}: FoldersProps) {
 
 type LineProps = {
     name: string;
+    /** The words of the search, as for a card. */
+    words: readonly string[];
     /** One plain line under this one: what went wrong. */
     note?: string;
 };
 
 /** A filed file: where it went, Undo, and a way to see it there. It keeps this line until the panel closes. */
-export function FiledLine({name, folder, note, onUndo, onShow}: LineProps & {
+export function FiledLine({name, words, folder, note, onUndo, onShow}: LineProps & {
     /** The folder it went to. */
     folder: Choice;
     onUndo(): void;
@@ -209,7 +210,7 @@ export function FiledLine({name, folder, note, onUndo, onShow}: LineProps & {
         <li>
             <div className="sift_line sift_line--filed">
                 <Check className="sift_ok" size={15} aria-hidden/>
-                <span className="sift_name" title={name}>{name}</span>
+                <span className="sift_name" title={name}><Marked name={name} words={words}/></span>
                 <ArrowRight size={13} aria-hidden/>
                 <span className="sift_to" title={folder.path}>
                     <span className="sift_dot" style={{background: colourOf(folder)}}/>
@@ -231,12 +232,12 @@ export function FiledLine({name, folder, note, onUndo, onShow}: LineProps & {
  * Undo is last, at the right end, where the Skip button was: a double click on Skip undoes the skip, and does not
  * hide.
  */
-export function SkippedLine({name, note, onUndo, onHide}: LineProps & {onUndo(): void; onHide(): void}) {
+export function SkippedLine({name, words, note, onUndo, onHide}: LineProps & {onUndo(): void; onHide(): void}) {
     return (
         <li>
             <div className="sift_line">
                 <span className="sift_why">Skipped</span>
-                <span className="sift_name" title={name}>{name}</span>
+                <span className="sift_name" title={name}><Marked name={name} words={words}/></span>
                 <button className="sift_chip sift_chip--plain" onClick={onHide}
                         title="Hide for a while (the file stays where it is)">
                     Hide
@@ -249,11 +250,11 @@ export function SkippedLine({name, note, onUndo, onHide}: LineProps & {onUndo():
 }
 
 /** A hidden file. Show puts it back with the older downloads. */
-export function HiddenLine({name, note, onShow}: LineProps & {onShow(): void}) {
+export function HiddenLine({name, words, note, onShow}: LineProps & {onShow(): void}) {
     return (
         <li>
             <div className="sift_line">
-                <span className="sift_name" title={name}>{name}</span>
+                <span className="sift_name" title={name}><Marked name={name} words={words}/></span>
                 <button className="sift_chip sift_chip--plain" onClick={onShow}
                         title="Put it back with the older downloads">
                     Show

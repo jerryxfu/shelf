@@ -1,5 +1,5 @@
 // The settings window: its frame, and the pieces every page uses. Sift's own page adds src/sift/SiftSettings.scss.
-// Drawn from the mock-up in docs/settings/design-rounds/round2.html.
+// Drawn from the mock-up in docs/settings/design-rounds/round2.html, and its search from round3.html.
 
 // The room at the top of the sidebar and of the page. On macOS the three round buttons are centred in it: the core
 // places them to match (`traffic_light_position` in src-tauri/src/settings_window.rs).
@@ -29,6 +29,21 @@ html[data-platform="other"] .settings {
     // No round buttons where the system draws a title bar: only a little room above the first page's name.
     html[data-platform="other"] & {
         height: 10px;
+    }
+}
+
+// The search bar, over the pages: the panel's (Panel.scss), a little smaller.
+.set_side .panel_search--small {
+    gap: 5px;
+    height: 26px;
+    margin: 0 0 8px;
+    padding: 0 3px 0 7px;
+    border-radius: 7px;
+
+    .panel_button {
+        width: 20px;
+        height: 20px;
+        border-radius: 5px;
     }
 }
 
@@ -66,6 +81,11 @@ html[data-platform="other"] .settings {
     // A module that is switched off: its page still sets it up.
     &--off {
         color: var(--text-2);
+    }
+
+    // In a search: a page with no line that matches. It can still be clicked.
+    &--none {
+        opacity: 0.4;
     }
 }
 
@@ -123,6 +143,30 @@ html[data-platform="other"] .settings {
         font-size: 12px;
         font-weight: 400;
     }
+}
+
+// In a search, what does not match is dimmed and keeps its place: a line, the heading of a section with no line
+// that matches, and the grey words that are no line. What the window says in orange stays as it is.
+.set_out,
+.set_sect--out,
+.set_page--searching .set_hint,
+.set_page--searching .set_line--note:not(.set_line--warn, .set_line--danger),
+.set_line--out > :not(.set_text, .set_size--warn, .folder_icon--warn),
+.set_line--out > .set_text > :not(.set_warn) {
+    opacity: 0.3;
+}
+
+// The first line that matches is brought into sight, with a little room around it.
+.set_page [data-hit] {
+    scroll-margin: 20px;
+}
+
+// In place of the page, when no page has a match.
+.set_none {
+    margin: 0;
+    padding: 60px 20px;
+    color: var(--text-2);
+    text-align: center;
 }
 
 .set_hint {

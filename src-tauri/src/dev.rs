@@ -2,7 +2,11 @@
 //! `--features dev-control`, so it is never in a normal build.
 //!
 //! One command per line on standard input: `show`, `hide`, `toggle`, `state`, `quit`, and `eval <script>`, which runs
-//! a script in the panel's page. For the settings window: `settings` opens it, `settings <page>` opens it on a page,
+//! a script in the panel's page. `pointer` is the pointer coming over the panel, as macOS says it.
+//! For the button that adds the files open in an Office app: `office <app>`, `office-answer <files>`,
+//! `office-cloud <folder>` and `office-script <app>` stand in for the app in front, its answer and the OneDrive
+//! folders. `front-news` is another app coming to the front, as macOS says it. A test build never asks a real app.
+//! For the settings window: `settings` opens it, `settings <page>` opens it on a page,
 //! `close-settings` closes it, `eval-settings <script>` runs a script in its page, and `cancel-picker` cancels the
 //! folder picker that hangs from it. `observe-panel` watches a property of the panel's window, as macOS does at times,
 //! and `unobserve-panel` stops: for testing that a watched panel is hidden and not destroyed. `state` says which modules run, what their list commands answer, and what can
@@ -87,6 +91,29 @@ fn run(app: &AppHandle, line: &str) {
             Some((id, action)) => notify::click(id, notify::Click::Button(action.to_owned())),
             None => notify::click(rest, notify::Click::Notice),
         },
+        // The pointer comes over the panel, as macOS would say it: the page then looks at the shelf's files again.
+        #[cfg(target_os = "macos")]
+        "pointer" => println!("[dev] the panel's watcher heard it: {}", panel::pointer_enters(app)),
+        // The Office app Shelf takes to be in front: `office PowerPoint`, `office Word`, `office Excel`. With
+        // `office none`, it looks at the real one again.
+        "office" => {
+            let front = shelf::office::App::named(rest);
+            shelf::office::stand_in::set_front(front);
+            shelf::front_changed(app);
+            println!("[dev] in front: {:?}", shelf::office::in_front());
+        }
+        // Another app comes to the front, as macOS would say it: the page then asks which Office app is in front.
+        #[cfg(target_os = "macos")]
+        "front-news" => shelf::office::news(),
+        // What that app answers when asked for its open files: `a|b|c`, `!denied` or `!hung`.
+        "office-answer" => shelf::office::stand_in::set_answer(rest),
+        // The folder that stands in for `~/Library/CloudStorage`.
+        "office-cloud" => shelf::office::stand_in::set_cloud(PathBuf::from(rest)),
+        // The AppleScript the plain build runs for an app. Printed only: a test build asks no real app.
+        "office-script" => match shelf::office::App::named(rest) {
+            Some(office) => println!("[dev] {}", office.script().replace('\n', "\n[dev] ")),
+            None => println!("[dev] no such app: {rest}"),
+        },
         "quit" => app.exit(0),
         "eval" => eval(app, panel::LABEL, rest),
         "settings" => {
@@ -124,12 +151,31 @@ fn eval(app: &AppHandle, label: &str, script: &str) {
     }
 }
 
-/// Whether the Shelf module runs, and what its `shelf_items` command answers: the names on the shelf, or the error
-/// it gives when the module is off. The command is called here as a plain function, with no page in between, so
-/// this works with the panel closed.
+/// Whether the Shelf module runs, and what its `shelf_items` command answers: the names of the rows with no group,
+/// then each group, or the error it gives when the module is off. The command is called here as a plain function,
+/// with no page in between, so this works with the panel closed.
 fn shelf_state(app: &AppHandle) -> String {
-    let answer = shelf::commands::shelf_items(app.clone())
-        .map(|items| items.into_iter().map(|item| item.name).collect::<Vec<_>>());
+    let answer = shelf::commands::shelf_items(app.clone()).map(|shelf| {
+        // A row whose file is gone has "(missing)" after its name.
+        let mut lines = Vec::new();
+        for item in &shelf.items {
+            lines.push(format!("{}{}", item.name, if item.missing { " (missing)" } else { "" }));
+        }
+        // A group is its name, "(folded)" if it is, and its rows in brackets.
+        for group in &shelf.groups {
+            let rows = group
+                .items
+                .iter()
+                .map(|item| format!("{}{}", item.name, if item.missing { " (missing)" } else { "" }));
+            let folded = if group.folded { " (folded)" } else { "" };
+            lines.push(format!(
+                "{}{folded} [{}]",
+                group.name,
+                rows.collect::<Vec<_>>().join(", ")
+            ));
+        }
+        lines
+    });
     let runs = if shelf::is_running(app) {
         "running"
     } else {

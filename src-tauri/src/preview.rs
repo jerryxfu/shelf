@@ -24,6 +24,16 @@ pub fn png(path: &Path, points: f64, scale: f64) -> Option<Vec<u8>> {
     platform::png(path, points, scale)
 }
 
+/// The side of a file's picture in a row of the panel, in points: on a card in Sift, and on the shelf.
+const ROW: f64 = 34.0;
+
+/// The picture for a row of the panel. `scale` is what the page says of its screen.
+pub fn in_row(path: &Path, scale: f64) -> Option<Vec<u8>> {
+    // Between a plain screen and the sharpest ones. Anything else is not a screen.
+    let scale = if scale.is_finite() { scale.clamp(1.0, 3.0) } else { 2.0 };
+    png(path, ROW, scale)
+}
+
 // The calls into macOS are marked `unsafe`: Rust cannot check what a function written in another language does with
 // what it is given. Each one here is used as Apple documents it.
 #[cfg(target_os = "macos")]

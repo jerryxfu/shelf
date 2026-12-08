@@ -36,6 +36,10 @@ pub struct Asked(Mutex<Option<&'static str>>);
 /// Sent to the panel when it is open already and is asked to show a tab.
 const TAB: &str = "panel-tab";
 
+/// Sent to the panel when the pointer comes over it. On macOS only: see `platform::pointer`.
+#[cfg(target_os = "macos")]
+const POINTER: &str = "panel-pointer";
+
 /// Opens the panel on a module's tab, or has the open panel show that tab. Sift asks for it when one of its
 /// notifications is clicked.
 pub fn show_on(app: &AppHandle, tab: &'static str) {
@@ -51,6 +55,13 @@ pub fn show_on(app: &AppHandle, tab: &'static str) {
 /// The tab that was asked for, once: after this, the panel opens on the tab used last again.
 pub fn take_asked(app: &AppHandle) -> Option<&'static str> {
     app.state::<Asked>().0.lock().unwrap().take()
+}
+
+/// For the test aid: the pointer comes over the panel, as macOS would say it. Says whether the panel has a watcher
+/// to tell.
+#[cfg(all(target_os = "macos", feature = "dev-control"))]
+pub fn pointer_enters(app: &AppHandle) -> bool {
+    platform::pointer_enters(app)
 }
 
 pub fn is_open(app: &AppHandle) -> bool {
@@ -137,12 +148,16 @@ mod platform {
 
     use super::{HEIGHT, LABEL, WIDTH};
 
+    #[cfg(feature = "dev-control")]
+    pub use pointer::enters as pointer_enters;
+
     /// The corners' radius. The interface rounds its own corners to match (`$radius` in `src/panel/_frame.scss`).
     const RADIUS: f64 = 12.0;
 
     // An NSPanel instead of Tauri's NSWindow: with the non-activating style below, a click in the panel does not
-    // activate Shelf, so the app in use keeps its menu bar and its place in front. The panel takes the keyboard
-    // only when something in it needs typing, which nothing does yet.
+    // activate Shelf, so the app in use keeps its menu bar and its place in front. The panel still takes the
+    // keyboard when it is clicked, which the field for a group's name needs: `becomes_key_only_if_needed` leaves
+    // that to the view under the click, and the web view says it needs the keyboard (`needsPanelToBecomeKey`).
     tauri_panel! {
         panel!(ShelfPanel {
             config: {
@@ -201,9 +216,117 @@ mod platform {
             builder = builder.position(Position::Logical(position));
         }
 
+        let panel = builder.build()?;
+        pointer::watch(app, &panel);
         // In front of the other windows, without activating Shelf.
-        builder.build()?.show();
+        panel.show();
         Ok(())
+    }
+
+    /// Tells the page when the pointer comes over the panel. In a module of its own: the names it needs are also
+    /// brought in, under the same names, by the plugin that makes the panel.
+    mod pointer {
+        use std::cell::OnceCell;
+
+        use tauri::{AppHandle, Emitter};
+        #[cfg(feature = "dev-control")]
+        use tauri_nspanel::ManagerExt;
+        use tauri_nspanel::{
+            PanelHandle,
+            objc2::{
+                AnyThread, DefinedClass, define_class, msg_send,
+                rc::Retained,
+                runtime::{AnyObject, NSObject},
+            },
+            objc2_app_kit::{NSTrackingArea, NSTrackingAreaOptions},
+            objc2_foundation::NSRect,
+        };
+
+        use super::super::{LABEL, POINTER};
+
+        define_class!(
+            // What macOS tells when the pointer comes over the panel, and when it leaves.
+            //
+            // Safe: `NSObject` asks nothing of a class built on it. `ivars` is the one value an object of this class
+            // holds: a handle on the app, to send the page its event.
+            #[unsafe(super(NSObject))]
+            #[name = "ShelfPointerWatcher"]
+            #[ivars = AppHandle]
+            struct PointerWatcher;
+
+            impl PointerWatcher {
+                #[unsafe(method(mouseEntered:))]
+                fn entered(&self, _event: Option<&AnyObject>) {
+                    let _ = self.ivars().emit_to(LABEL, POINTER, ());
+                }
+
+                // macOS tells both. An object that could not hear this one would end the app.
+                #[unsafe(method(mouseExited:))]
+                fn exited(&self, _event: Option<&AnyObject>) {}
+            }
+        );
+
+        thread_local! {
+            /// The one object that hears the pointer, made with the first panel and kept until Shelf quits. It is
+            /// only used on the main thread, where panels are made.
+            static WATCHER: OnceCell<Retained<PointerWatcher>> = const { OnceCell::new() };
+        }
+
+        /// Has macOS say when the pointer comes over the panel, so that the page can look at its files again.
+        ///
+        /// The page cannot tell by itself: the web view only follows the pointer in the window that has the keyboard,
+        /// unless the system's scroll bars are always in sight. The panel seldom has the keyboard: it is used next to
+        /// another app. A "tracking area" asks macOS for the same news whichever window has the keyboard.
+        pub fn watch(app: &AppHandle, panel: &PanelHandle<tauri::Wry>) {
+            let Some(view) = panel.as_panel().contentView() else {
+                return;
+            };
+            // The whole of the view, whatever its size, and whichever app is in front.
+            let options = NSTrackingAreaOptions::MouseEnteredAndExited
+                | NSTrackingAreaOptions::ActiveAlways
+                | NSTrackingAreaOptions::InVisibleRect;
+            WATCHER.with(|watcher| {
+                let watcher = watcher.get_or_init(|| {
+                    let watcher = PointerWatcher::alloc().set_ivars(app.clone());
+                    // SAFETY: `init` is the way to finish making an `NSObject`, and takes nothing.
+                    unsafe { msg_send![super(watcher), init] }
+                });
+                let owner: &AnyObject = watcher;
+                // SAFETY: the owner hears both messages a tracking area with these options sends, and lives until
+                // Shelf quits.
+                let area = unsafe {
+                    NSTrackingArea::initWithRect_options_owner_userInfo(
+                        NSTrackingArea::alloc(),
+                        NSRect::ZERO,
+                        options,
+                        Some(owner),
+                        None,
+                    )
+                };
+                view.addTrackingArea(&area);
+            });
+        }
+
+        /// For the test aid: tells the watcher that the pointer came over the panel, as macOS would. Says whether the
+        /// panel has a watcher to tell.
+        #[cfg(feature = "dev-control")]
+        pub fn enters(app: &AppHandle) -> bool {
+            let Some(view) = (app.get_webview_panel(LABEL).ok()).and_then(|panel| panel.as_panel().contentView())
+            else {
+                return false;
+            };
+            for area in view.trackingAreas() {
+                let Some(owner) = area.owner() else {
+                    continue;
+                };
+                if owner.class().name() == c"ShelfPointerWatcher" {
+                    // SAFETY: the watcher takes this message, and does not look at the event.
+                    let _: () = unsafe { msg_send![&*owner, mouseEntered: std::ptr::null::<AnyObject>()] };
+                    return true;
+                }
+            }
+            false
+        }
     }
 
     /// Destroys the panel's window. If macOS has watched the window, it is only hidden: see `was_watched`.

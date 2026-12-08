@@ -52,7 +52,8 @@ The browser may also say the file is not commonly downloaded. Choose **Keep**.
 
 ## Dragging files in
 
-- [ ] Drag a file from Explorer onto the panel: a blue outline, then the file is listed with its name and size.
+- [ ] Drag a file from Explorer onto the panel: a blue outline, then the file is listed with its name, and under
+      it its kind and size. Its picture is a plain drawn icon: Windows has none yet.
 - [ ] A folder is listed as "Folder".
 - [ ] The same file dropped twice is listed once.
 - [ ] A name with an accent (`été.txt`) shows correctly.
@@ -68,6 +69,35 @@ The browser may also say the file is not commonly downloaded. Choose **Keep**.
 
 - [ ] Rows and X buttons highlight under the pointer.
 - [ ] The X on a row removes it from the shelf. The file itself is still on disk.
+- [ ] A click on a row opens the file in its default app. A drag does not open it.
+- [ ] Rename a file in Explorer, then move the pointer over the panel: its row is dimmed and says "Could not find".
+- [ ] Quit Shelf and start it again: the rows are still there, in the same order.
+
+## Groups
+
+- [ ] "Keep these 2 as a group…" under the rows turns into a field. **Typing in it may fail on Windows,** where
+      the panel never takes the focus: note what happens.
+- [ ] With a name kept, the rows are in a card, and a strip above it says "Drop files here (ungrouped)".
+- [ ] The arrow folds the card. Hide and show the panel, then quit and start Shelf: the group is as it was.
+- [ ] The three dots on a row open a menu inside the panel: Open, Show in Explorer, and "Move to".
+- [ ] The menu of a row near the bottom opens over its button, not under. A click elsewhere and Escape close it.
+- [ ] "Open all" opens each file of the group in its app.
+- [ ] "Remove the group", in the group's menu, then Undo in the line at the bottom: the group is back.
+- [ ] Hold a file over a group's card: the card is outlined. Dropped there, the file is at the end of that
+      group. Held anywhere else, an outline goes around the list, clear of the scroll bar, and the rows with
+      no group light up in it, or the strip. With the list scrolled, a strip is pinned to its top. **On a screen scaled to 125 % or 150 %, note whether the
+      right card is outlined:** the place of the pointer is worked out from reading, never run.
+- [ ] Dropped on the header or on the strip, the file gets no group.
+- [ ] With PowerPoint, Word or Excel in front, the Shelf tab has no button at its bottom: "Add all open in" is
+      macOS only.
+
+## The search
+
+- [ ] A bar with a magnifier is under the header, on both tabs.
+- [ ] Click the bar and type. **Typing may fail on Windows,** where the panel never takes the focus: note what
+      happens, and whether a letter typed after a click on a row goes into the bar.
+- [ ] If typing works: only the files whose name has every word show, the matching parts are marked, and the
+      numbers next to the tabs are the matches. Escape and the X in the bar empty it.
 
 ## Moving and hiding
 
@@ -120,7 +150,9 @@ It has never run on Windows.
 - [ ] The window is in the taskbar, cannot be resized or maximised, and closes with its X. Shelf keeps running.
 - [ ] "Settings…" a second time brings the same window to the front. It does not open a second one.
 - [ ] The gear in the panel's header opens it too.
-- [ ] The sidebar has General, Sift, AI and Storage, with no empty band above General.
+- [ ] The sidebar has a search bar, then General, Sift, AI and Storage, with no empty band above the bar.
+- [ ] Click the bar and type "mo": each page says how many lines match, the lines with no match are dimmed, and
+      "Mo" is marked. Type "zzz": "No match in the settings." Escape empties the bar.
 - [ ] General: the three switches, and the themes as pictures. The label says "When Windows is in light mode".
       A click on a theme changes the window at once, and the panel if it is open: a soft gradient, to its
       square corners.

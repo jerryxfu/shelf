@@ -13,7 +13,7 @@ The project went on stand-by on 1 Dec 2026, in a state that works on macOS.
 
 1. Read the README's status and its [Parked](../README.md#parked) list: what works, and what was left for later.
 2. Ask Jerry for what they noted while using the app. That comes before the Parked list.
-3. Run the six checks below. They passed on the last day, with 129 tests.
+3. Run the seven checks below. They pass, with 143 tests in the core and 4 in the page.
 4. The scripts to test without a mouse are in [scripts/test-aids](../scripts/test-aids/README.md).
 5. Before a change to the words of Sift's question, run the trial there, on the small model.
 
@@ -68,6 +68,10 @@ Shelf onto Applications, and opens it with a double click. Apple Silicon only. T
   on with the app as it was built. A new build would be a new app to Apple. The first thing a new certificate
   sends can wait there for hours: Shelf's first took nineteen. After that, a minute or two.
 - **Notifications post from the signed app,** and macOS did not ask for the permission again.
+- **What the signed app may do** is in `src-tauri/Entitlements.plist`, which `tauri.conf.json` names: Tauri
+  hands it to `codesign` in the plain build and in this one. It has one line, for asking another app something
+  (Apple events): the hardened runtime refuses that without it. The sentence macOS shows with its question is
+  in `Info.plist` (`NSAppleEventsUsageDescription`).
 - **To publish:** attach the disk image to a release on GitHub.
 
 ## Layout
@@ -75,24 +79,24 @@ Shelf onto Applications, and opens it with a double click. Apple Silicon only. T
 | Path                              | What it holds                                                             |
 |-----------------------------------|---------------------------------------------------------------------------|
 | `src/`                            | The interface: React, TypeScript, SCSS, built by Vite. One page for both windows (`main.tsx`) |
-| `src/panel/`                      | The panel's frame: the header, the tabs, the themes (`themes.scss`, `theme.ts`), the Shimmer |
-| `src/shelf/`                      | The shelf's view, its calls to the core, drag out                         |
+| `src/panel/`                      | The panel's frame: the header, the tabs, the themes (`themes.scss`, `theme.ts`), the Shimmer, a file's picture (`Preview.tsx`), which Sift and the shelf share, and the search, which the settings window uses too: its bar and its marks (`Search.tsx`), and which names match (`search.ts`) |
+| `src/shelf/`                      | The shelf's view (`ShelfView.tsx`), a row, a group's card, the field for a group's name, the menu (`Menu.tsx`), its calls to the core, which card files are held over (`dropTarget.ts`), and what tells a click from a drag out (`dragOut.ts`) |
 | `src/sift/`                       | Sift's view (`SiftView.tsx`, `FileCard.tsx`, and `inView.ts`, which follows the cards in view), and its page of the settings (`SiftSettings.tsx`, `FolderCard.tsx`) |
-| `src/settings/`                   | The settings window: its frame, General, Storage, and the small pieces the pages share (`controls.tsx`) |
+| `src/settings/`                   | The settings window: its frame, General, Storage, and the small pieces the pages share (`controls.tsx`), with what makes a line known to the search |
 | `src/ai/`                         | The AI page of the settings window                                        |
 | `src-tauri/src/lib.rs`            | The glue: reads the settings, starts the modules that run, builds the tray |
 | `src-tauri/src/modules/mod.rs`    | The list of modules, and which of them run                                |
-| `src-tauri/src/modules/shelf/`    | The Shelf module. `items.rs` is the shelf itself                          |
+| `src-tauri/src/modules/shelf/`    | The Shelf module. `items.rs` is the shelf itself: its rows, its groups, and the file they are kept in. `office.rs` asks PowerPoint, Word or Excel which files are open, and finds each on this Mac |
 | `src-tauri/src/modules/sift/`     | The Sift module. `listing.rs` is the one to read first: what the view shows and what its buttons do. `folders.rs` reads the list of folders, `order.rs` finds names, `watch.rs` watches the watched folder, `announce.rs` decides what a notification says, `clues.rs` and `guess.rs` are its question for a model, `inside.rs` reads the text in a file, `setup.rs` is its page of the settings |
 | `src-tauri/src/modules/ai/`       | The AI module. `model.rs` asks a model a question, `http.rs` sends it, `config.rs` is its part of the settings |
 | `src-tauri/src/settings.rs`       | The settings file, and each module's own values in it                     |
 | `src-tauri/src/log.rs`            | The action log: move, rename, undo                                        |
-| `src-tauri/src/panel.rs`          | The panel's window: create, place, destroy. One part per system           |
+| `src-tauri/src/panel.rs`          | The panel's window: create, place, destroy, and on macOS the news that the pointer came over it. One part per system |
 | `src-tauri/src/settings_window.rs`| The settings window, General, and the folder picker                       |
 | `src-tauri/src/storage.rs`        | Shelf's own files, for the Storage page                                   |
 | `src-tauri/src/tray.rs`           | The tray icon and its menu                                                |
 | `src-tauri/src/notify.rs`         | System notifications: post one, hear its clicks. macOS only for now       |
-| `src-tauri/src/reveal.rs`, `preview.rs`, `theme.rs` | Show in Finder, a file's picture (macOS only for now), the theme's names |
+| `src-tauri/src/reveal.rs`, `preview.rs`, `theme.rs` | Show in Finder and open a file, a file's picture (macOS only for now), the theme's names |
 | `src-tauri/src/dev.rs`            | The test aid, only built with `--features dev-control`                    |
 | `scripts/`                        | `release-mac.sh` makes the build for friends. `test-aids/` has the scripts that drive a test build, write down what a model is asked, picture the page, and try the question's wording |
 
@@ -188,6 +192,18 @@ Beyond Tauri itself (2.12.7: Tauri 3 is in alpha, stay on 2 for now).
 16. **A button's words belong to a kind of notification, not to one notification.** macOS wants the kinds named
     ahead. `notify.rs` makes a kind per button text ("Move to Physique") the first time it is used, and gives
     macOS the whole list again.
+17. **The page hears no pointer while the panel does not have the keyboard,** which is most of the time: the
+    panel is used next to another app. No hover, no `pointerenter`. Seen by hand: the row of a file renamed in
+    Finder did not change under the pointer. The reason is from WebKit's source as remembered, not checked: in
+    such a window the pointer's moves only reach the scroll bars. A click in the panel gives it the keyboard, and
+    hover works from there. So `panel.rs` asks macOS itself for the pointer coming over the panel (a tracking area that is
+    always active, with an object of its own to hear it) and tells the page with the `panel-pointer` event.
+
+18. **macOS asks before one app may ask another anything,** once per pair of apps, and remembers a no. Shelf
+    asks through `osascript`, and macOS holds the app that started it to account. For the packaged app that
+    is Shelf, with its sentence from `Info.plist`: from reading, not seen yet. Under `pnpm tauri dev` it is the terminal the command was
+    typed in: the question names that terminal, with no sentence of Shelf's, and does not come at all if that
+    terminal was allowed before. To be asked again: `tccutil reset AppleEvents net.jerryxf.shelf`.
 
 ## Seen once: the settings window and the keyboard
 
@@ -206,13 +222,20 @@ By script:
 - **The test aid.** `cargo build --features dev-control` adds commands read from standard input. Run the built
   binary itself (`src-tauri/target/debug/shelf`, with `pnpm dev` serving the page): `pnpm tauri dev` does not
   pass standard input on.
-  - For the panel: `show`, `hide`, `toggle`, `eval <script>`. `observe-panel` and `unobserve-panel` watch its
+  - For the panel: `show`, `hide`, `toggle`, `eval <script>`. `pointer` is the pointer coming over the panel, as
+    macOS says it: the shelf then looks at its files again. `observe-panel` and `unobserve-panel` watch its
     window as macOS does at times (point 13 above).
   - For the settings window: `settings`, `settings <page>`, `close-settings`, `eval-settings <script>`,
     `cancel-picker`.
   - `state` says which modules run, what their lists answer, the folder Sift watches, the menu's text, and for
     each window what can be read of it. `tray` says only whether the icon has its dot: `state` asks Sift for
     its list, and that look sets the dot. `quit` ends the app.
+  - For the button that adds the files open in an Office app: `office PowerPoint` (or `Word`, `Excel`) is the
+    app Shelf takes to be in front, `office none` the real one again. `office-answer <a>|<b>` is what the app
+    answers: paths, web addresses, or a name alone. `office-answer !denied` is a no from macOS, `!hung` an app
+    that does not answer. `office-cloud <folder>` stands in for `~/Library/CloudStorage`. `front-news` is
+    another app coming to the front, as macOS says it. `office-script Word` prints the AppleScript the plain
+    build runs. A test build runs none of them: it never asks a real app, and never looks in the real OneDrive.
   - For notifications: `notify-state` says whether Shelf may post, `notify-test` posts a made-up one, and
     `notify-click <name>` is a click on the notification of that name, `notify-click <name>|<action>` one on its
     button (`sift-move`, `sift-undo`). Every step is said on a `[notify]` line. The plain test build posts
@@ -238,14 +261,24 @@ By script:
 - **Check that the binary has the test aid before running it:** `grep -a -c SHELF_DATA_DIR` on the copy must say
   1. A `pnpm tauri dev` left running in a terminal builds `target/debug/shelf` again at each change, without the
   aid. Such a copy is a plain Shelf: it uses the real settings and looks in the real Downloads.
-- **A drop is simulated** where Tauri hands it to the page. A real drag from Finder is for the hand.
+- **A drop is simulated** where Tauri hands it to the page: `tauri://drag-over` with a `position`, in the page's
+  pixels on macOS, and `tauri://drag-drop` with `paths` too, sent to the panel's page with
+  `plugin:event|emit_to`. A real drag from Finder is for the hand.
 - **Never send pointer events to a shelf row from a script.** It starts a real drag with no button held (point 6
   above). On a folder card's handle they are safe: that drag is the page's own.
+- **The search is typed by script as a group's name is:** the bar's value through the input's own setter, then an
+  `input` event. A `keydown` made by a script puts the caret in the bar, or empties it for Escape, but writes no
+  letter: only a real key does. Real keys were tried on the built page in a Chromium browser, never in the app.
+  The settings window's bar is typed the same way, with `eval-settings`.
+- **The rest of the Shelf tab takes `click()`:** a row's two buttons, a group's head, the menus, the lines at the
+  bottom. A group's name is typed by setting the field's value with the input's own setter, then an `input` event,
+  then a `keydown` with Enter or Escape.
 - **With the screen asleep or locked the page draws nothing,** and no window takes the keyboard. Lists and
   clicks still work. Anything that moves stays at its first frame: step it with `document.getAnimations()`.
 - **The look** is checked on the built page in headless Chrome, with a small script standing in for the core
   (`scripts/test-aids/stub.js`).
-  That is Chrome's engine, not the one the app uses on macOS.
+  That is Chrome's engine, not the one the app uses on macOS. A headless picture of the Sift tab leaves out the
+  summary at the bottom: that view measures the window, and headless Chrome's is not as high as asked for.
 
 The checks, all run from `src-tauri` but the last:
 
@@ -273,12 +306,18 @@ cargo fmt --check
 pnpm type-check
 ```
 
+```bash
+pnpm test
+```
+
 - **The Windows linter runs from the Mac.** It links nothing. This Mac has no Windows resource compiler, so a
   stand-in takes its place (`scripts/test-aids/windres-standin.sh`), named in `RC_x86_64_pc_windows_msvc`: it says it is GNU windres when asked with
   `-V`, and writes an empty file at the path after `--output`. It does not cover the test aid.
-- **Tests are few on purpose:** only the ones that protect a real behaviour. 129 today. None needs a model:
-  the AI module's tests talk to a small server of their own, on this machine. One of them watches a
-  real scratch folder, and takes two seconds.
+- **The page has one test file,** for which names the search finds and where its marks fall
+  (`src/panel/search.test.ts`). Node runs it as it is: no test library.
+- **Tests are few on purpose:** only the ones that protect a real behaviour. 143 today in the core. None needs a
+  model: the AI module's tests talk to a small server of their own, on this machine. One of them watches a real
+  scratch folder, and takes two seconds.
 
 By hand, by Jerry: anything that needs a real pointer or the eyes. So far: the prototype (25 Nov 2026), the
 Sift tab (27 and 28 Nov), the settings window (29 Nov, all eleven points), and the watcher with date added
@@ -308,6 +347,26 @@ far.
 - **"Use Downloads"** in the settings window, by script: no session reads the real Downloads. The same goes for
   a reset with folders set: after one, the watched folder is Downloads. By script, a reset was only run with no
   folder to list, then the test build was quit.
+- **The shelf's rows, by hand:** a click that opens, a drag that does not open, the pictures, and "Could not
+  find" after a file is renamed in Finder. By script: the rows after a restart, a file gone and back, a damaged
+  list, the Storage page, and the open command on a scratch file.
+- **"Add all open in", by hand:** every part that needs a real app. PowerPoint with a file on the Mac, one in
+  the school OneDrive and one in the personal one. Word and Excel, whose questions were written from their
+  dictionaries and never run. The question from macOS in the packaged app, and a no to it. Whether a new plain
+  build is asked about again. By script, with the test aid standing in for the app: the button for each app
+  and for none, files added at the end with no group, none twice, a file in a group left there, both shapes of
+  address in a scratch OneDrive, "Could not find", a no, an app that does not answer, and nothing open.
+- **The shelf's groups, by hand:** typing a name in the panel, "Open all" and "Show in Finder" on real files, a
+  drag out of a row in a group, the click that closes a menu, a real drop from Finder on a card, and the look.
+  By script: every button and menu, the fold after hide and show, the groups after a restart, a list written
+  before there were groups, Undo, "Open all" with every file gone, and files held over and dropped on a card,
+  a folded card and the rest of the panel, as Tauri's events.
+- **The search, by hand:** a letter typed after a click on a row or on an empty spot, an accent typed in two
+  keys, the grey ring, that PowerPoint stays in front while typing, and the look. By script, in the test build:
+  the bar on both tabs, words in any order, case and accents, the marks, a folded group, "1 of 3", the numbers
+  next to the tabs, "No match on this tab.", the older downloads and the sheet, Escape, and hide and show.
+- **The pointer coming over a panel that does not have the keyboard, by hand:** a file renamed in Finder, then
+  the pointer over the panel with no click. By script: the news as macOS sends it (`pointer`), and the rows after it.
 - **The Reset buttons and "Keep both", by eye.** By script: the core's side of each, and the panel's lines.
 - **The watcher on a folder kept in the cloud.** It works on the real Downloads, with a browser's downloads.
 - **A file hidden for 6 months coming back.** Unit tested with a made-up clock.
@@ -326,9 +385,77 @@ The panel and the shelf:
 - The panel opens under the tray icon every time. Its position is not remembered.
 - A click on the tray icon opens the menu. It could toggle the panel directly.
 - Drag out copies. The item stays on the shelf afterwards.
-- An item whose file no longer exists is dropped from the shelf the next time the panel opens.
-- The shelf is forgotten when Shelf quits.
+- An item whose file is gone stays on the shelf, dimmed, and says "Could not find". The files are looked at again
+  when the panel opens, when the tab changes, and when the pointer comes over the panel. On macOS the core says
+  when it does (point 17 above). The page's own `pointerenter` stays, for Windows.
+- The shelf is kept in `shelf.json`, written at each change: the paths of the rows with no group under `"rows"`,
+  and under `"groups"` each group's name, whether it is folded, and its rows. A list written before there were
+  groups has `"rows"` alone, and loads. A list that cannot be read is kept as `shelf-old.json`, and the shelf
+  starts empty. The Storage page lists the file, with no button.
+- A path named twice in the list is one row, at the first place it is named. A file that is in a group is not
+  added again by a drop.
+- The line with Undo for a removed group lasts until the panel closes, as Sift's lines do. A change to the shelf
+  in between leaves it. Only the group removed last can be put back: the core keeps one, until Shelf quits. A
+  file of the group that was dropped on the shelf again in between is not put back twice.
+- Which card files are held over is asked of the page at each of Tauri's events (`elementFromPoint`, then the
+  nearest `data-group`), so it is right with the list scrolled. Tauri calls the place "physical" on both systems.
+  On macOS it is in points, the page's own pixels. On Windows the page divides it by the screen's scale: from
+  reading, never run.
+- Where files held with no group would land lights up, on a shelf that has groups: at the top of the list, the
+  rows with no group or the slim strip, which are in sight. With the list scrolled, a strip with the same words,
+  as high as a row, pinned to the top of the list. One place at a time.
+- The outline for "no group" is the list's on a shelf that has groups, and the panel's own otherwise (no group,
+  or the other view). The list's stops under the header and before the scroll bar, so a place that lights up is
+  4 from it on the left, on the right and at the top. With the panel's own outline it was 4 on the left and 21
+  on the right, where the scroll bar takes 17, and the rows' own ring ran 2 inside it. The rows now light up
+  with a tint alone. The page measures the scroll bar when files come over: 0 where it only shows while scrolling.
+- The pinned strip is a line of the list with no height, so nothing moves and it has the cards' own edges, clear
+  of the scroll bar. It lies over what is under it. A strip that showed at the top of the list too was tried:
+  it lay over the slim strip and the top of the first card, and read as the list shifting.
+- A drop on a card leaves the card as folded as it was. A move from a row's menu unfolds it.
+- "New group…" makes the group at once, named "New group", then asks for its name. With nothing typed it keeps
+  that name. For any other group, an empty name changes nothing.
+- A row moved into a folded group unfolds it. Two groups can have the same name.
+- A menu is drawn by the page, inside the Shelf view (`Menu.tsx`). Under it lies a veil over the view, so the
+  click that closes the menu opens no row. Escape, a click in the header and a click in another app close it too.
+- In the menu of a row whose file is gone, Open and Show in Finder are greyed, not left out: the groups stay at
+  the same place in the menu.
+- What did not open is one orange line at the bottom, until the next change or its X: "Could not find" with the
+  file's name, and "and 2 more" when there are several. "Open all" opens the files that are there all the same.
+- A click on a row opens the file with the system's own command (`open`, Explorer on Windows). A press that moves
+  4 pixels is a drag and opens nothing. A row whose file is gone opens nothing.
+- The page names a row by its id. The core finds the path, to open the file or to make its picture.
 - The panel opens on the tab used last. The page remembers it.
+- The search is the page's own: the core does not know of it. The bar hears every key the panel gets
+  (`Search.tsx`). For a key that writes, it takes the caret and lets the key through, so the letter is typed as in
+  any field, accents in two keys included. A space before any letter is left alone. Backspace reaches the bar too.
+- The panel gets the keyboard as it did for a group's name: a click anywhere in it. Nothing was added to the core.
+- The search is gone when the panel is hidden. Kept, a panel opened later would hide the file that just arrived.
+- When the keyboard goes to another app the caret leaves the bar, and what was typed stays. The next letter
+  typed after a click in the panel goes on from there.
+- Escape with a menu open closes the menu and leaves the search. In a group's name field it drops the name.
+- Where two words of a search are found over the same letters, the letters are marked for the earlier word.
+- During a search a group's arrow folds nothing, and the slim strip "Drop files here (ungrouped)" is not drawn.
+  A drop still works as before.
+- On the Sift tab a search lists the older downloads and the hidden files under the new ones, each under a line
+  with its number. The other way was to keep the summary and filter the sheet: a match would then be one click
+  away, behind a number. The sheet is not drawn during a search, so a card is in the page once. "Hide all" is
+  out of reach then, as "Open all" is.
+- A filed line is searched by the name it shows, so by the new name after "Keep both".
+- Which app is in front is asked when the panel opens, and each time macOS says another app came to the front
+  (`office.rs` listens, and the page hears `shelf-front`). The panel never brings Shelf to the front, with the
+  keyboard or without, so the Office app is still in front at the click.
+- An Office app may take 30 seconds to answer: the person reads macOS's question in that time. After that the
+  line says "PowerPoint did not answer." and a second click asks again. Any other failure: "Could not ask
+  PowerPoint." While the app is asked, the button is dimmed and takes no click.
+- An app that is not running is not asked: the question itself would start it.
+- A personal address is looked for in `OneDrive-Personal` first, a school one in the other OneDrive folders
+  first. The file found is taken as the disk spells its path: an address may write an accent or a capital
+  another way, and the shelf tells rows apart by their paths, letter for letter.
+- What the button says about nothing is two lines: "Already on the shelf." when every open file is there,
+  "Nothing to add from Word." when no saved file is open. The line goes when another app comes to the front.
+- Word's dictionary says it answers in the old Mac style (`Macintosh HD:Users:sam:essay.docx`). Such an answer
+  is read as `/Volumes/Macintosh HD/Users/sam/essay.docx`. From reading, never seen.
 - The interface is in English only. The icons are placeholders. There is no ESLint yet.
 - The disk image has no picture and no arranged icons. Tauri's own needs Finder to be scripted.
 
@@ -455,6 +582,14 @@ The AI module and Sift's question:
 The settings window:
 
 - It opens on the page that showed last. From the gear with its orange dot, it opens on Sift.
+- **A line is known to the search by being drawn.** There is no list of the settings to keep in step. A line is
+  written as `<Line name="…" about="…">` inside a `<Section title="…">` (`controls.tsx`), and those words are
+  what is searched. A line with a shape of its own calls `useLine` with its words: a folder's card, a theme's
+  row. A new setting written this way is searched with nothing more to do.
+- While there is a search, or the caret is in the bar, the pages that do not show are drawn too, out of sight:
+  that is how their lines are counted. With no search, only the page that shows is drawn and read, as before.
+- A folder's name is a field, and a field cannot show marks. While the search has found something in the name,
+  it is drawn as words. A click on it gives the field back.
 - The page sends the whole list of cards back at each change. Dragging saves once, when the card is let go.
 - Keywords for a folder found inside another are a line of their own in `"folders"`, right after the folder it
   is in. With no keyword left, the line goes. Taking the folder of folders off the list takes them too.
@@ -483,6 +618,21 @@ Each is small, and none is half built. What to build next is under Parked in the
 - **If the log line cannot be written after the move,** the file is moved back. If that fails too, the file
   stays moved and unlogged.
 - **Two copies of Shelf running at once** could give two actions the same id. Nothing stops a second copy.
+- **A file on the shelf that is renamed or moved is not followed.** Its row says "Could not find" until a file
+  is at that path again.
+- **On Windows a group's name can probably not be typed, nor a search.** The panel there never takes the focus
+  (`focusable(false)` in `panel.rs`). From reading, never run. The search bar shows there all the same. On macOS a click in the panel gives it the
+  keyboard without bringing Shelf to the front: the web view asks for it (`needsPanelToBecomeKey`).
+- **"Add all open in" only knows a person's own OneDrive.** A file in a SharePoint site or a Teams library has
+  another shape of address, and says "Could not find". So does a file opened from a web page.
+- **The same file by two paths is two rows.** A file reached through a link to a folder, dropped from Finder,
+  and the same file added by the button from its real path are not seen as one.
+- **The rows of a group cannot be put in another order,** nor the groups. A row moved to a group goes to its end.
+- **Dragging a row out can print `sandbox_extension_consume failed: 1 (Operation not permitted)`** in the
+  terminal of a dev run. The file arrives. It is not the row's picture: a zip's picture is made without it. So it
+  comes with the drag, from macOS. Not looked into further.
+- **The list does not scroll while files are held near its edge.** A card out of sight is reached by scrolling
+  first, or the file is dropped with no group and moved from its menu.
 - **Moves between disks are refused.** A friend with OneDrive on a second drive would hit it.
 - **On Windows, "arrived" is when the file was made.** A file moved into Downloads from elsewhere counts as an
   older download there.

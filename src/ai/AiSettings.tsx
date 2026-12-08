@@ -2,7 +2,7 @@ import {useCallback, useEffect, useState} from "react";
 
 import {type AiSetup, readAi, setModel, setServer, setSift} from "./api.ts";
 import {isMac} from "../platform.ts";
-import {Problem, Section, Switch, Title} from "../settings/controls.tsx";
+import {Line, Problem, Section, Switch, Title} from "../settings/controls.tsx";
 import {modelTally, tryModel} from "../sift/api.ts";
 
 type Props = {
@@ -84,69 +84,52 @@ export default function AiSettings({looks}: Props) {
             </p>
             {note && <p className="set_note">{note}</p>}
 
-            <Section title="Model"/>
-            <div className="set_card">
-                <div className="set_line">
-                    <span className="set_text">
-                        <span>Server</span>
-                        {setup.trouble === null
-                            ? <small className="set_good">Answers. {count} model{count === 1 ? "" : "s"}.</small>
-                            : <small className="set_warn">{setup.trouble}</small>}
-                    </span>
-                    <input className="set_field" aria-label="Server" spellCheck={false} autoCapitalize="off"
-                           autoCorrect="off" value={typed ?? setup.server}
-                           onChange={(event) => setTyped(event.target.value)} onBlur={keepServer}
-                           onKeyDown={(event) => {
-                               if (event.key === "Enter") event.currentTarget.blur();
-                               if (event.key === "Escape") setTyped(undefined);
-                           }}/>
+            <Section title="Model">
+                <div className="set_card">
+                    <Line name="Server" about={setup.trouble === null
+                        ? {text: `Answers. ${count} model${count === 1 ? "" : "s"}.`, tone: "good"}
+                        : {text: setup.trouble, tone: "warn"}}>
+                        <input className="set_field" aria-label="Server" spellCheck={false} autoCapitalize="off"
+                               autoCorrect="off" value={typed ?? setup.server}
+                               onChange={(event) => setTyped(event.target.value)} onBlur={keepServer}
+                               onKeyDown={(event) => {
+                                   if (event.key === "Enter") event.currentTarget.blur();
+                                   if (event.key === "Escape") setTyped(undefined);
+                               }}/>
+                    </Line>
+                    <Line name="Model" about={setup.model === ""
+                        ? "The loaded one, or the first on the list."
+                        : "A small one is enough, and answers faster."}>
+                        <select className="set_select" aria-label="Model" value={setup.model}
+                                onChange={(event) => {
+                                    setTried(undefined);
+                                    settle(setModel(event.target.value));
+                                }}>
+                            <option value="">Automatic</option>
+                            {models.map((model) => <option key={model} value={model}>{model}</option>)}
+                        </select>
+                    </Line>
                 </div>
-                <div className="set_line">
-                    <span className="set_text">
-                        <span>Model</span>
-                        <small>
-                            {setup.model === ""
-                                ? "The loaded one, or the first on the list."
-                                : "A small one is enough, and answers faster."}
-                        </small>
-                    </span>
-                    <select className="set_select" aria-label="Model" value={setup.model}
-                            onChange={(event) => {
-                                setTried(undefined);
-                                settle(setModel(event.target.value));
-                            }}>
-                        <option value="">Automatic</option>
-                        {models.map((model) => <option key={model} value={model}>{model}</option>)}
-                    </select>
-                </div>
-            </div>
+            </Section>
 
-            <Section title="Used by"/>
-            <div className="set_card">
-                <div className="set_line">
-                    <span className="set_text">
-                        <span>Sift</span>
-                        <small>Guess a folder when the file's name gives none.</small>
-                        {tally && <small>{tally}</small>}
-                    </span>
-                    <Switch on={setup.sift} label="Sift" onChange={(on) => settle(setSift(on))}/>
+            <Section title="Used by">
+                <div className="set_card">
+                    <Line name="Sift" about={["Guess a folder when the file's name gives none.", tally]}>
+                        <Switch on={setup.sift} label="Sift" onChange={(on) => settle(setSift(on))}/>
+                    </Line>
                 </div>
-            </div>
+            </Section>
 
-            <Section title="Try it"/>
-            <div className="set_card">
-                <div className="set_line">
-                    <span className="set_text">
-                        <span>Ask the model about a made-up file</span>
-                        {tried === undefined && <small>Its answer and the time it took show here.</small>}
-                        {tried === "asking" && <small>Asking…</small>}
-                        {typeof tried === "object" && (
-                            <small className={tried.good ? "set_good" : "set_warn"}>{tried.line}</small>
-                        )}
-                    </span>
-                    <button className="set_btn" disabled={tried === "asking"} onClick={tryIt}>Try</button>
+            <Section title="Try it">
+                <div className="set_card">
+                    <Line name="Ask the model about a made-up file" about={
+                        tried === undefined ? "Its answer and the time it took show here."
+                            : tried === "asking" ? "Asking…"
+                                : {text: tried.line, tone: tried.good ? "good" : "warn"}}>
+                        <button className="set_btn" disabled={tried === "asking"} onClick={tryIt}>Try</button>
+                    </Line>
                 </div>
-            </div>
+            </Section>
         </>
     );
 }

@@ -16,7 +16,7 @@ use crate::{
     DataDir,
     commands::is_running,
     log::{self, ActionLog},
-    modules::{self, System, sift},
+    modules::{self, System, shelf, sift},
     reveal,
     settings::{self, Loaded},
     storage::{self, Stored},
@@ -252,6 +252,7 @@ pub fn storage_files(app: AppHandle) -> Storage {
         },
         files: vec![
             storage::log(&log.lock().unwrap(), data),
+            shelf::stored(data),
             sift::stored(data),
             storage::settings(data),
         ],

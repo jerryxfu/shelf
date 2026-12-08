@@ -10,7 +10,7 @@ import {
 import FolderCard from "./FolderCard.tsx";
 import {isMac} from "../platform.ts";
 import {pickFolder} from "../settings/api.ts";
-import {Choice, Problem, Section, Switch, Title} from "../settings/controls.tsx";
+import {Choice, Line, Problem, Section, Switch, Title} from "../settings/controls.tsx";
 
 type Props = {
     /** Changes each time the window comes to the front: the settings and the folders are read again. */
@@ -265,74 +265,67 @@ export default function SiftSettings({looks, onChanged}: Props) {
     return (
         <>
             <Title>Sift</Title>
-            <Section title="Folders" aside={`${buttons} destination${buttons === 1 ? "" : "s"}`}>
+            <Section title="Folders" aside={`${buttons} destination${buttons === 1 ? "" : "s"}`} tools={(
                 <button className="set_btn" onClick={() => pick((folder) => addFolders([folder]))}>
                     <Plus size={12} aria-hidden/>
                     Add folder…
                 </button>
+            )}>
+                <ul className={over === "list" ? "folder_list set_drop--over" : "folder_list"} ref={list}
+                    data-drop="list">
+                    {setup.cards.length === 0 && <li className="folder_empty">No folder yet. Drag one here or use Add folder…</li>}
+                    {setup.cards.map((card, index) => (
+                        <FolderCard key={card.path} card={card} place={places[index] ?? 0} first={index === 0}
+                                    last={index === setup.cards.length - 1} held={held === card.path}
+                                    opened={opened?.path === card.path ? opened.name : undefined}
+                                    onChange={(next) => change(index, next)} onMove={(by) => move(index, by)}
+                                    onRemove={() => save(setup.cards.filter((_, at) => at !== index))}
+                                    onOpen={(name) => setOpened(name === undefined ? undefined : {path: card.path, name})}
+                                    onGrab={setup.cards.length > 1 ? grab(card) : undefined}/>
+                    ))}
+                </ul>
+                {note && <p className="set_note">{note}</p>}
+                <p className="set_hint">
+                    A file with a keyword in its name is offered that folder first.
+                </p>
             </Section>
-            <ul className={over === "list" ? "folder_list set_drop--over" : "folder_list"} ref={list}
-                data-drop="list">
-                {setup.cards.length === 0 && <li className="folder_empty">No folder yet. Drag one here or use Add folder…</li>}
-                {setup.cards.map((card, index) => (
-                    <FolderCard key={card.path} card={card} place={places[index] ?? 0} first={index === 0}
-                                last={index === setup.cards.length - 1} held={held === card.path}
-                                opened={opened?.path === card.path ? opened.name : undefined}
-                                onChange={(next) => change(index, next)} onMove={(by) => move(index, by)}
-                                onRemove={() => save(setup.cards.filter((_, at) => at !== index))}
-                                onOpen={(name) => setOpened(name === undefined ? undefined : {path: card.path, name})}
-                                onGrab={setup.cards.length > 1 ? grab(card) : undefined}/>
-                ))}
-            </ul>
-            {note && <p className="set_note">{note}</p>}
-            <p className="set_hint">
-                A file with a keyword in its name is offered that folder first.
-            </p>
 
-            <Section title="Watched folder"/>
-            <div className={over === "watched" ? "set_card set_drop--over" : "set_card"} data-drop="watched">
-                <div className="set_line">
-                    <span className={watched.problem ? "folder_icon folder_icon--warn" : "folder_icon"}>
-                        {watched.problem ? <TriangleAlert size={17} aria-hidden/> : <Folder size={17} aria-hidden/>}
-                    </span>
-                    <span className="set_text">
-                        <span>{watched.name}</span>
-                        {watched.problem
-                            ? <small className="set_warn">{watched.path}. {watched.problem}</small>
-                            : <small>{watched.path}. New files that arrive here show in Sift.</small>}
-                    </span>
-                    {watched.chosen && (
-                        <button className="set_btn set_btn--plain" onClick={() => settle(setWatched(null))}>
-                            Use Downloads
-                        </button>
-                    )}
-                    <button className="set_btn" onClick={() => pick(setWatched)}>Choose…</button>
+            <Section title="Watched folder">
+                <div className={over === "watched" ? "set_card set_drop--over" : "set_card"} data-drop="watched">
+                    {/* The path is not searched: the folder's name is. */}
+                    <Line name={watched.name} about={watched.problem
+                        ? {value: `${watched.path}. `, text: watched.problem, tone: "warn"}
+                        : {value: `${watched.path}. `, text: "New files that arrive here show in Sift."}}
+                          icon={(
+                              <span className={watched.problem ? "folder_icon folder_icon--warn" : "folder_icon"}>
+                                  {watched.problem ? <TriangleAlert size={17} aria-hidden/> : <Folder size={17} aria-hidden/>}
+                              </span>
+                          )}>
+                        {watched.chosen && (
+                            <button className="set_btn set_btn--plain" onClick={() => settle(setWatched(null))}>
+                                Use Downloads
+                            </button>
+                        )}
+                        <button className="set_btn" onClick={() => pick(setWatched)}>Choose…</button>
+                    </Line>
                 </div>
-            </div>
+            </Section>
 
             {/* Only where Shelf posts notifications: on macOS, so far. */}
             {isMac && (
-                <>
-                    <Section title="Notifications"/>
+                <Section title="Notifications">
                     <div className="set_card">
-                        <div className="set_line">
-                            <span className="set_text">
-                                <span>Notify me when a download has a guess</span>
-                                <small>A notification with a Move button.</small>
-                            </span>
+                        <Line name="Notify me when a download has a guess" about="A notification with a Move button.">
                             <Switch on={setup.notify} label="Notify me when a download has a guess"
                                     onChange={(on) => settle(setNotify(on))}/>
-                        </div>
+                        </Line>
                         {/* Only with the notification: it is what says where the file went. */}
                         {setup.notify && (
-                            <div className="set_line">
-                                <span className="set_text">
-                                    <span>Move the download when the guess is sure</span>
-                                    <small>The notification then has an Undo button.</small>
-                                </span>
+                            <Line name="Move the download when the guess is sure"
+                                  about="The notification then has an Undo button.">
                                 <Switch on={setup.autoMove} label="Move the download when the guess is sure"
                                         onChange={(on) => settle(setAutoMove(on))}/>
-                            </div>
+                            </Line>
                         )}
                         {setup.notify && setup.mayNotify === "denied" && (
                             <div className="set_line set_line--note set_line--warn">
@@ -348,17 +341,17 @@ export default function SiftSettings({looks, onChanged}: Props) {
                             </div>
                         )}
                     </div>
-                </>
+                </Section>
             )}
 
-            <Section title="Hidden files"/>
-            <div className="set_card">
-                <div className="set_line">
-                    <span className="set_text"><span>Show again after</span></span>
-                    <Choice options={HIDE} value={setup.hideDays}
-                            onChange={(days) => settle(setHideDays(days))}/>
+            <Section title="Hidden files">
+                <div className="set_card">
+                    <Line name="Show again after">
+                        <Choice options={HIDE} value={setup.hideDays}
+                                onChange={(days) => settle(setHideDays(days))}/>
+                    </Line>
                 </div>
-            </div>
+            </Section>
         </>
     );
 }

@@ -38,7 +38,7 @@ model is one of its modules, so nothing you sort ever leaves the machine.
 | Module       | What it does                                                                 | Status    |
 |--------------|------------------------------------------------------------------------------|-----------|
 | **Sift**     | Moves new downloads into folders, with one click or by itself                | Works on macOS |
-| **Shelf**    | A drop spot that holds files until you act on them. Forgotten when Shelf quits | Works on macOS |
+| **Shelf**    | Keeps files at hand: a click opens one, a drag takes a copy out. Kept when Shelf quits | Works on macOS |
 | **AI**       | Gives the other modules a local model to ask. The model can be swapped        | Works on macOS, with LM Studio |
 | **Expedite** | Sends what is on the shelf as an [Expedite](https://jerryxf.net/expedite) drop | Planned, not started |
 | **Pin**      | Keeps a chosen window on top of the others. Windows only                      | Planned, not started |
@@ -126,6 +126,23 @@ The Sift tab, as built. Its seven mock-ups are in [docs/sift](docs/sift/README.m
   to the other one with a number in its name, as `lab (1).pdf`. Its line says the new name, and
   Undo gives it its own name back.
 - **Files dropped on the panel go on the shelf,** whichever tab shows.
+
+The search, as built. Its drawing is [round2.html](docs/shelf/design-rounds/round2.html):
+
+- **A bar under the header,** on both tabs. One search for both: it stays when the tab changes, and is gone
+  when the panel is hidden.
+- **A click anywhere in the panel gives it the keyboard.** From then on a letter typed goes into the bar,
+  clicked or not. Escape, or the X in the bar, empties it. A group's name field keeps its own letters.
+- **Only file names are searched.** Case and accents do not count: `resume` finds `Résumé`.
+- **Several words:** a file must have all of them, anywhere, in any order. Each word has a colour, blue, purple,
+  orange, then blue again, and the part of a name that matches is marked in it.
+- **What does not match is hidden.** With nothing left: "No match on this tab.", and how many match on the
+  other tab.
+- **The number next to each tab is then its number of matches,** in grey on both.
+- **On the Sift tab every file is searched:** the new files, the older downloads and the hidden ones, in one
+  list, under "Older downloads · 2" and "Hidden · 1". The summary and its sheet are away while the search
+  lasts. After, the sheet is up or down as it was.
+- **The bar has a thin grey ring while the caret is in it,** and none otherwise.
 
 The watcher, as built:
 
@@ -237,6 +254,20 @@ Its two mock-ups are in [docs/settings](docs/settings/README.md).
 - **Two ways in:** "Settings…" in the tray menu (⌘, or Ctrl+,), and a gear in the panel's header.
 - **Four pages in a sidebar:** General, Sift, AI, Storage. A later module gets a page of its own.
 - **No Save button.** A change is kept at once, and Sift takes it with no restart.
+- **A search bar at the top of the sidebar,** with the panel's matching, colours and grey ring. The drawing:
+  [round3.html](docs/settings/design-rounds/round3.html).
+  - Searched: a line's words, the small words under them, and the title of its section. A title that matches
+    brings all its lines. On the Sift page, also each folder's name, the folders found inside it, and the
+    keywords. Not what is typed in a field or chosen: a path, the server's address, a theme's name.
+  - The pages keep their layout. A line with no match is dimmed. Only a line that matches has marks.
+  - A keyword that matched and is not in sight shows at the bottom of its folder's card, as "Physique: labo".
+  - In the sidebar a page says how many of its lines match, as "(2)". One with none is dimmed, and can still be
+    clicked. With no match on any page: "No match in the settings."
+  - The window goes to the first page with a match when the page that shows has none, and brings the first
+    match into sight. Once a page is clicked, it stays until the next letter.
+  - Letters only go into the bar when the caret is in it: the pages have fields of their own. Escape, or the X,
+    empties it. The search is gone when the window closes.
+  - What is said in orange is never dimmed.
 - **The window wears the panel's theme.**
 - **General:** each module with a switch, and the themes as pictures to click. A switch counts
   from the next start: the page says so, with a Restart button.
@@ -313,12 +344,156 @@ The settings file, for the day it has to be read or fixed by hand:
 ### Shelf and Expedite
 
 - The shelf is a place to drop files from anywhere and pick them up later.
+- A row is a file as Sift draws it: its picture, its name, its kind and size. A click opens the file. A drag
+  takes a copy out. The X takes the row off, and the file stays where it is.
+- The rows are kept when Shelf quits. A row whose file is gone stays, and says "Could not find" in orange
+  until the file is back.
+- Rows can sit under a name: a group. The rows with no group are at the top. With none, a slim strip says
+  "Drop files here (ungrouped)". A file is on the shelf once, in one place.
+- A file dropped on a group's card goes to the end of that group, folded or not. One that is on the shelf
+  already moves there. Dropped anywhere else on the panel it gets no group, and one that is in a group stays.
+- While files are held over the panel, the card under them is outlined. Anywhere else, an outline goes around
+  the list and the place they would land at lights up in it: the rows with no group, or the slim strip. With
+  the list scrolled, that strip is pinned to the top of the list. Nothing moves when files come over the panel.
+- "Keep these 3 as a group…", under the rows with no group, turns into a field for the name. Enter, the check
+  and a click elsewhere keep it. Escape and the X drop it. The new group goes first.
+- A group is a card: an arrow that folds it, its name, how many rows it has, "Open all", and a menu with Rename
+  and "Remove the group". The fold is kept too. A group with no row stays.
+- "Remove the group" takes the group and its rows off the shelf. The files stay where they are. A line at the
+  bottom says so, with Undo, until the panel closes.
+- A row has a menu, left of its X: Open, Show in Finder, and "Move to" with the other groups, "No group" and
+  "New group…". A moved row goes to the end of where it goes.
+- The number next to "Shelf" counts only the rows with no group.
+- During a search a group shows only its rows that match, as "1 of 3", unfolded whatever its fold. A group with
+  none is hidden. "Keep these as a group…" and "Open all" are hidden too, and the arrow folds nothing. All of it
+  is as it was once the bar is empty. The button at the bottom stays.
+- While PowerPoint, Word or Excel is the app in front, a button at the bottom says "Add all open in
+  PowerPoint". A click asks that app which files are open, and puts them on the shelf with no group, at the
+  end. One that is on the shelf already stays where it is. macOS only.
+  - The app is asked at the click, never before. The first time, macOS asks whether Shelf may control that app.
+    After a no: "Shelf does not have permission to ask PowerPoint." macOS does not ask twice: the switch is in
+    System Settings, Privacy & Security, Automation.
+  - A file in OneDrive is answered as a web address. Shelf looks for its path in each OneDrive folder of the
+    Mac (`~/Library/CloudStorage`). A file that is not there: "Could not find" and its name, and nothing is
+    added for it. A file never saved is left out.
+  - With nothing new: "Already on the shelf." With no saved file open: "Nothing to add from PowerPoint."
 - Expedite is the first action on shelved files: drop files, click send, get a code and a link.
 - The [Expedite CLI](https://github.com/jerryxfu/expedite-cli) already does the upload and prints the
   drop's code on standard output, so the module can call it or use the same API.
 
 ### Ideas for later
 
+- **Decks** (Jerry, 4 Dec 2026): keep the files you would otherwise leave open, and open them again from
+  Shelf. The case: three PowerPoints for a class, not needed now, kept open only because finding them
+  again is slow. It is drawn: [docs/shelf](docs/shelf/README.md). Built, and tried by hand on
+  macOS: the rows are kept, a click opens a file, a row has its picture, a row whose file is gone
+  stays, the groups, the drop on a group, and the button, with PowerPoint, Word and Excel and files in
+  both kinds of OneDrive.
+  - **Decided: the shelf grows up, with no new module.**
+    - The interface says "group", not "deck": a PowerPoint file is also called a deck. Decks
+      stays the name of the idea.
+    - Every row is kept when Shelf quits.
+    - Rows can sit under a name, in the Shelf tab: that is a group. Rows with no group are the plain
+      shelf, at the top. Files always land there.
+    - "Keep these 3 as a group…", under the rows with no group, gives them a name. The new group
+      goes first.
+    - A group is a card that folds, with "Open all" and a menu: Rename, and Remove the group. Remove
+      takes its rows off the shelf, with Undo. The files stay where they are.
+    - The number next to "Shelf" counts only the rows with no group.
+    - A file dropped on a group's card lands in that group. Dropped anywhere else, it lands with
+      no group. With groups and no row outside them, a slim strip at the top says "Drop files here
+      (ungrouped)". While a file is held over a list that is scrolled down, the same strip is
+      pinned at the top, one row high.
+  - **Decided: a row.**
+    - A click opens the file. A drag takes a copy out, as now.
+    - It is drawn as a file is in Sift: its picture as Finder shows it, its name, and under it
+      its kind and size. 43 high.
+    - It has a menu (Open, Show in Finder, the groups to move it to) and, at its right end, the
+      X that takes it off.
+    - A row whose file is gone stays, and says "Could not find" in orange.
+  - **Decided: the shelf holds files only,** never links.
+  - **How a file gets there.** Tried by hand, with the shelf as it is:
+    - **A drop from Finder** works.
+    - **The small icon in a window's title bar** drops on the shelf from Preview, for a file on
+      the Mac and for one in OneDrive. From PowerPoint and Word, only for a file on the Mac. For
+      one in OneDrive the icon shows and dims under a click, but cannot be dragged at all.
+    - **Asking PowerPoint which files are open works,** with one line of AppleScript and no new
+      library. macOS asks once, per app, whether to allow it. For a file in OneDrive the answer
+      is a web address, not a path. Its end is the path inside the OneDrive folder on the Mac:
+      - Personal: `https://d.docs.live.net/<account>/<path>`.
+      - School or work: `https://<school>-my.sharepoint.com/personal/<user>/Documents/<path>`.
+    - **Decided: one button adds every file open in the Office app in front,** and says so: "Add
+      all open in PowerPoint". It shows only when such an app is in front. A file that is on the
+      shelf already is not added twice. Shelf asks the app only at the click. A count on the
+      button was dropped: it needs the answer before the click, each time the panel opens.
+    - Shelf looks for the path in each OneDrive folder on the Mac. If the file is not there, it
+      says "Could not find" with the file's name, and adds nothing. If macOS said no: "Shelf
+      does not have permission to ask PowerPoint."
+  - **Still open:**
+    - **A file that was moved or renamed since.** macOS can follow one. Windows cannot.
+    - **Windows.** Not looked at.
+    - **Not drawn:** the drop onto a group, and changing the order of rows and groups. The order
+      is not planned.
+    - **A fault seen on the way:** after a drag from PowerPoint's title bar, with the panel over
+      the slide, the pointer leaving the panel selects as if the button were still held. Not
+      looked into.
+- **A search in the panel** (Jerry, 8 Dec 2026). Built, and tried by hand on macOS. The drawing:
+  [round2.html](docs/shelf/design-rounds/round2.html).
+  - A bar under the tabs, the panel's full width, on both tabs. One search for both: it stays when
+    the tab changes.
+  - A click anywhere in the panel gives it the keyboard. From then on, typing goes into the bar,
+    clicked or not. Escape, or the X in the bar, empties it.
+  - Only file names are searched. Case and accents do not count.
+  - Several words: a file must have all of them, in any order. Each word has a colour of its own,
+    and the part of a name that matches is marked in it.
+  - What does not match is hidden. A group shows only its matching rows, as "1 of 3", and unfolds
+    while the search lasts. "Keep these as a group…" and "Open all" are hidden then.
+  - The number next to each tab is then its number of matches.
+  - The bar has no ring while the panel merely has the keyboard. With the caret in it, a thin
+    grey one, never the accent.
+  - Left out: filters, and a second bar.
+  - To check when built: on Windows the panel never takes the keyboard today.
+- **A search in the settings window** (Jerry, 8 Dec 2026), so that both windows behave alike. Built,
+  and tried by hand on macOS. The drawing: [round3.html](docs/settings/design-rounds/round3.html).
+  - A bar at the top of the sidebar, with the panel's matching, colours and grey ring.
+  - Searched: a line's words, the title of its section, and on the Sift page the folders' names
+    and keywords.
+  - A line with no match is dimmed and keeps its place. Only a line that matches has marks.
+  - In the sidebar a page says how many of its lines match, as "(2)". One with none is dimmed.
+  - The window goes to the first page with a match when the page that shows has none.
+  - Letters only go into the bar when the caret is in it: the pages have fields of their own.
+- **Better guesses for Sift, with no bigger model** (Jerry, 8 Dec 2026). Three ideas, nothing built or
+  tested. The reason: too many files get no guess.
+  - **1. Learned keywords.** A click on a folder is a free label. Sift suggests a keyword for that
+    folder from the file's name, in the settings, to accept or drop. Never added silently: a keyword
+    counts as much as the folder's name, and a bad one ("devoir", "scan") makes a wrong guess that
+    looks sure. Suggested only when the word is in several files moved there and in none moved
+    elsewhere. Cheap, and it helps with no model. The gain is likely modest: names say little.
+  - **2. Past examples in the question.** The 3 or 4 past moves most like the new file are added to
+    what the model reads. Needs one more line kept per move: what the file was about, which the
+    model already writes. The risk: a small model copies its examples. Two fixed examples did not
+    help it before, so this must pass the 45-file trial.
+  - **3. Folders described by what is in them.** A small embedding model gives each file a
+    fingerprint, a folder's comes from its files, fingerprints pick the closest few folders, and
+    the small model chooses among those. The only idea that helps when names and keywords say
+    nothing. The costs: a second model, which must stay optional, a first read of each folder,
+    fingerprints to keep fresh, and files that are only in the cloud, which must be skipped or
+    reading them downloads them.
+  - **The test to run first,** as a script outside the app: for each file already in a course
+    folder, set it aside, build the folders' fingerprints from the others, and see how often its
+    real folder is first, and in the top three. The same with the folders of its five closest
+    files, which says something about idea 2. Jerry allowed it on the real course folders: the
+    text goes to LM Studio on this Mac only, and a file that is not downloaded is skipped.
+  - **Suggested order:** the test, then 2, then 1, then 3 in full only if the test shows a clear
+    gain over 2.
+  - **Open:**
+    - Which embedding model. It must handle French. To check, with sizes and speed to measure:
+      EmbeddingGemma, multilingual-e5-small, bge-m3, nomic-embed-text. Start with one that is
+      already in LM Studio, which serves them at `/v1/embeddings`.
+    - For 2: how the similar moves are picked, by fingerprint or by name.
+    - For 1: how many files make a word worth suggesting.
+    - For 3: where the fingerprints are kept, and when a folder is read again.
+    - Whether "5 among 50" matters yet: with about ten folders the small model chooses well.
 - Clean up an existing folder on request, with a plan to review before anything moves.
 - Find a file by describing it ("the physics lab handout from last week").
 - Summarize a document when it arrives, or pull due dates from a syllabus.
@@ -343,7 +518,7 @@ trigger  ->  gather context  ->  ask the AI module (optional)  ->  propose or ac
   one line per action. Undo moves the file back, and refuses if something is in the way.
 - **Where Shelf's own files are:** `~/Library/Application Support/net.jerryxf.shelf/` on macOS,
   `%APPDATA%\net.jerryxf.shelf\` on Windows. Sift's list of files put aside, `sift-aside.json`,
-  is there too.
+  is there too, and so are the shelf's rows and groups, `shelf.json`.
 - **Interface:** one floating panel, where the shelf and Sift each have a view, and the settings
   window. Both are the same web page: it draws one or the other.
 - **AI module:** talks to an OpenAI-compatible local server (LM Studio at `http://localhost:1234`),
@@ -435,6 +610,12 @@ Tested on a MacBook Pro M5 Pro with 64 GB, in LM Studio:
 
 Left for later on 1 Dec 2026, when the project went on stand-by. Nothing in the code is half built.
 
+- **More guesses.** From using it (Jerry, 6 Dec 2026): too many files get no guess, which is not
+  satisfying. A run of files that start with `Math_` got none. Seen that day: the list had no folder for
+  them, and the model server was not running, so only names were read.
+  Ways to look at: guess from earlier moves in the action log (the files that started with `Math_`
+  went to this folder), start or find the model server without the person, and say on the card
+  why there is no guess.
 - **Run it on Windows once.** It builds and passes the linter, and has never been started. What to
   try: [docs/windows-checklist.md](docs/windows-checklist.md). After that, the notification there,
   and the text of a PDF and of a Word file.

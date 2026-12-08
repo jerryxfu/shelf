@@ -26,9 +26,6 @@ use crate::{
     notify, preview, reveal, settings_window,
 };
 
-/// The side of a file's picture in the view, in points.
-const PICTURE: f64 = 34.0;
-
 /// The files in the watched folder: new, older and hidden. Looks at the folders now.
 ///
 /// Also makes sure the watched folder is being watched: one that was not there before is tried again at each look.
@@ -119,9 +116,7 @@ pub fn sift_unhide(app: AppHandle, names: Vec<String>) -> Result<(), String> {
 #[tauri::command(async)]
 pub fn sift_preview(app: AppHandle, name: String, scale: f64) -> Result<Response, String> {
     let file = with_sift(&app, |sift| sift.in_watched(&name))?;
-    // Between a plain screen and the sharpest ones. Anything else is not a screen.
-    let scale = if scale.is_finite() { scale.clamp(1.0, 3.0) } else { 2.0 };
-    preview::png(&file, PICTURE, scale)
+    preview::in_row(&file, scale)
         .map(Response::new)
         .ok_or_else(|| "No picture for this file.".to_owned())
 }

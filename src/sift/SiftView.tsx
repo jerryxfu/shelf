@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useRef, useState} from "react";
+import {type ReactNode, useCallback, useEffect, useRef, useState} from "react";
 import {ChevronDown, ChevronUp} from "lucide-react";
 
 import "./SiftView.scss";
@@ -10,14 +10,21 @@ import {
 import Donut, {type Part} from "./Donut.tsx";
 import {colourOf, FileCard, FiledLine, HiddenLine, SkippedLine} from "./FileCard.tsx";
 import {useInView} from "./inView.ts";
+import {matches} from "../panel/search.ts";
 import Shimmer from "../panel/Shimmer.tsx";
 import {onLogCleared, onSettingsChanged, openSettings} from "../settings/api.ts";
 
 type Props = {
     /** Whether Sift is the view that shows. */
     active: boolean;
+    /** The words of the panel's search. With some, only the files whose name has them all show. */
+    words: readonly string[];
+    /** What to show in place of the list when no file matches. */
+    noMatch: ReactNode;
     /** How many new files wait. */
     onCount(count: number): void;
+    /** How many files match the search: new ones, older downloads and hidden ones. */
+    onFound(count: number): void;
 };
 
 /** A file that was filed while the panel is open. It keeps a line, with Undo, until the panel closes. */
@@ -104,7 +111,7 @@ function partsOf(older: SiftFile[], hidden: number): Part[] {
     return parts;
 }
 
-export default function SiftView({active, onCount}: Props) {
+export default function SiftView({active, words, noMatch, onCount, onFound}: Props) {
     // `null` until the core has answered once.
     const [listing, setListing] = useState<Listing | null>(null);
     // True once the first look has taken long enough to say so.
@@ -165,6 +172,19 @@ export default function SiftView({active, onCount}: Props) {
     const hidden = ready?.hidden ?? [];
 
     useEffect(() => onCount(fresh.length), [fresh.length, onCount]);
+
+    // During a search, every file of the tab whose name matches is in one list: the new files, then the older
+    // downloads, then the hidden ones. The summary and its sheet are away until the search ends. A line is searched
+    // by the name it shows.
+    const searching = words.length > 0;
+    const matching = (list: Entry[]) => (
+        searching ? list.filter((entry) => matches(entry.filed?.renamed ?? entry.name, words)) : list
+    );
+    const freshLines = matching(entries(fresh, filed.filter((done) => !done.older), skipped));
+    const olderLines = matching(entries(older, filed.filter((done) => done.older), []));
+    const hiddenLines = searching ? hidden.filter(({name}) => matches(name, words)) : hidden;
+    const found = freshLines.length + olderLines.length + hiddenLines.length;
+    useEffect(() => onFound(found), [found, onFound]);
 
     // A model is asked about a file when its card is in view. The page only says which cards show, all of them in
     // one call: the core knows what was asked, keeps the line, and says "look again" at each answer.
@@ -280,12 +300,12 @@ export default function SiftView({active, onCount}: Props) {
         );
     }
 
-    const rows = (files: SiftFile[], olderOnes: boolean) => (
-        entries(files, filed.filter((done) => done.older === olderOnes), olderOnes ? [] : skipped).map((entry) => {
+    const rows = (lines: Entry[], olderOnes: boolean) => (
+        lines.map((entry) => {
             if (entry.filed) {
                 const done = entry.filed;
                 return (
-                    <FiledLine key={entry.key} name={done.renamed ?? done.name} folder={done.folder}
+                    <FiledLine key={entry.key} name={done.renamed ?? done.name} words={words} folder={done.folder}
                                note={notes[entry.key]} onUndo={() => undo(done)}
                                onShow={() => showFiled(done.action).catch((error: unknown) => note(entry.key, String(error)))}/>
                 );
@@ -293,14 +313,14 @@ export default function SiftView({active, onCount}: Props) {
             if (entry.skipped) {
                 const skip = entry.skipped;
                 return (
-                    <SkippedLine key={entry.key} name={skip.name} note={notes[entry.key]}
+                    <SkippedLine key={entry.key} name={skip.name} words={words} note={notes[entry.key]}
                                  onUndo={() => unskip(skip)} onHide={() => hideSkipped(skip)}/>
                 );
             }
             const waiting = entry.file;
             const clash = clashes[entry.name];
             return (
-                <FileCard key={entry.key} file={waiting} older={olderOnes}
+                <FileCard key={entry.key} file={waiting} words={words} older={olderOnes}
                           open={opened[entry.name] ?? false} note={notes[entry.key]}
                           busy={busy?.name === entry.name ? busy.folder : undefined} watch={watch}
                           onOpen={(open) => setOpened((opened) => ({...opened, [entry.name]: open}))}
@@ -311,8 +331,13 @@ export default function SiftView({active, onCount}: Props) {
             );
         })
     );
-    const freshRows = rows(fresh, false);
-    const up = sheetUp && inSheet > 0;
+    const freshRows = rows(freshLines, false);
+    const hiddenRows = hiddenLines.map(({name}) => (
+        <HiddenLine key={`hidden-${name}`} name={name} words={words} note={notes[`hidden-${name}`]}
+                    onShow={() => void settle(`hidden-${name}`, unhideFiles([name]))}/>
+    ));
+    // The sheet is down while a search lasts, and as it was after.
+    const up = sheetUp && inSheet > 0 && !searching;
     // Everything the sheet lists that is still in the watched folder.
     const total = older.length + hidden.length;
     const parts = partsOf(older, hidden.length);
@@ -321,13 +346,26 @@ export default function SiftView({active, onCount}: Props) {
         <section className={up ? "sift sift--sheet-up" : "sift"} hidden={!active} aria-label="Sift">
             <div className="sift_front">
                 <div className="sift_front_inner">
-                    <ul className="sift_list">
-                        {freshRows.length > 0 ? freshRows : <li className="sift_empty">Nothing new to sort</li>}
-                    </ul>
+                    {searching ? (
+                        <ul className="sift_list sift_list--all">
+                            {found === 0 && <li>{noMatch}</li>}
+                            {freshRows}
+                            {olderLines.length > 0 && (
+                                <li className="sift_divider">Older downloads · {olderLines.length}</li>
+                            )}
+                            {rows(olderLines, true)}
+                            {hiddenRows.length > 0 && <li className="sift_divider">Hidden · {hiddenRows.length}</li>}
+                            {hiddenRows}
+                        </ul>
+                    ) : (
+                        <ul className="sift_list">
+                            {freshRows.length > 0 ? freshRows : <li className="sift_empty">Nothing new to sort</li>}
+                        </ul>
+                    )}
 
                     {/* The older downloads, as a summary: how many there are, and how many name each folder. The
                         whole strip is the button that pulls them up. */}
-                    {total > 0 && (
+                    {total > 0 && !searching && (
                         <button className="sift_strip" onClick={() => setSheetUp(true)}
                                 title="Show the older downloads">
                             <Donut parts={parts}/>
@@ -350,7 +388,8 @@ export default function SiftView({active, onCount}: Props) {
                 </div>
             </div>
 
-            <div className="sift_sheet">
+            {/* Not drawn during a search: its files are in the list above then, and a card is drawn once. */}
+            {!searching && <div className="sift_sheet">
                 <div className="sift_sheet_head">
                     <span className="sift_sheet_title">Older downloads · {total}</span>
                     {/* Once clicked it is its own Undo, until the panel closes. */}
@@ -372,14 +411,11 @@ export default function SiftView({active, onCount}: Props) {
                 </div>
                 {notes[SHEET] && <p className="sift_note sift_note--sheet">{notes[SHEET]}</p>}
                 <ul className="sift_list">
-                    {rows(older, true)}
+                    {rows(olderLines, true)}
                     {hidden.length > 0 && <li className="sift_divider">Hidden · {hidden.length}</li>}
-                    {hidden.map(({name}) => (
-                        <HiddenLine key={`hidden-${name}`} name={name} note={notes[`hidden-${name}`]}
-                                    onShow={() => void settle(`hidden-${name}`, unhideFiles([name]))}/>
-                    ))}
+                    {hiddenRows}
                 </ul>
-            </div>
+            </div>}
         </section>
     );
 }

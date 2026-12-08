@@ -1,0 +1,346 @@
+<!doctype html>
+<!--
+  Shelf: a search in the panel, second design round for the shelf (8 Dec 2026). A clickable mock-up, not code to copy.
+
+  What it shows, next to the panel as built (two tabs, the shelf with groups, Sift's cards):
+  - A search bar under the tabs, the full width of the panel, on both tabs.
+  - A click anywhere in the panel gives it the keyboard. From then on, typing goes into the bar, clicked or not.
+  - What does not match is hidden. In a name, the part that matches is marked.
+  - Several words: a file must have all of them, in any order. Each word has a colour of its own.
+  - The bar has no ring while the panel merely has the keyboard. With the caret in it, a quiet grey one.
+  - A group shows only its matching rows, and unfolds while the search lasts.
+  - The number next to each tab is then the number of matches there.
+  - Escape, or the X, empties the bar.
+
+  Not drawn: filters, and a second bar. All names are made up, and the file pictures are drawings.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shelf: search, design round 2</title>
+<style>
+  :root { color-scheme: light dark; --page: #ececf0; --ink: #1d1d1f; --ink-2: #6e6e73; --seg: rgb(0 0 0 / 7%); --seg-on: #fff; }
+  @media (prefers-color-scheme: dark) {
+    :root { --page: #161618; --ink: #f5f5f7; --ink-2: #a1a1a6; --seg: rgb(255 255 255 / 10%); --seg-on: #636366; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 20px 12px 40px; background: var(--page); color: var(--ink);
+    font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+  button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: default; }
+
+  .top { max-width: 760px; margin: 0 auto 18px; }
+  .top h1 { margin: 0 0 2px; font-size: 17px; font-weight: 600; }
+  .top p { margin: 0 0 12px; color: var(--ink-2); }
+  .tools { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 8px 12px; }
+  .tools label { color: var(--ink-2); }
+  .seg { display: inline-flex; flex-wrap: wrap; padding: 2px; border-radius: 8px; background: var(--seg); justify-self: start; }
+  .seg button { padding: 3px 12px; border-radius: 6px; color: var(--ink-2); }
+  .seg button[aria-pressed="true"] { background: var(--seg-on); color: var(--ink); box-shadow: 0 0 0 .5px rgb(0 0 0 / 14%), 0 1px 2px rgb(0 0 0 / 14%); }
+  .tries { display: flex; flex-wrap: wrap; gap: 6px; }
+  .tries button { padding: 3px 10px; border-radius: 8px; background: var(--seg); }
+
+  .stage { display: flex; justify-content: center; }
+  .way { width: 364px; max-width: 100%; }
+  .desk { padding: 24px 22px 14px; border-radius: 18px; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .desk[data-scheme="light"] { background: linear-gradient(135deg, #aebfe6, #e6c3d6 55%, #f2dbb8); }
+  .desk[data-scheme="dark"] { background: linear-gradient(135deg, #1b2748, #3d2545 55%, #46331f); }
+  .did { min-height: 2.7em; max-width: 320px; color: var(--text); font-size: 12px; text-align: center; opacity: .8; }
+
+  .notes { max-width: 760px; margin: 30px auto 0; }
+  .notes h2 { font-size: 14px; margin: 22px 0 6px; }
+  .notes ul { margin: 0; padding-left: 18px; }
+  .notes li { margin: 3px 0; }
+
+  [data-scheme="light"] > * {
+    --text: #1d1d1f; --text-2: #6e6e73; --line: rgb(0 0 0 / 12%);
+    --hover: rgb(0 0 0 / 6%); --press: rgb(0 0 0 / 12%); --fill: rgb(0 0 0 / 6%);
+    --card: rgb(255 255 255 / 58%); --material: rgb(246 246 248 / 80%); --field: rgb(255 255 255 / 70%);
+    --accent: #0071e3; --warn: #b25000; --paper: #fff; --paper-line: rgb(0 0 0 / 24%);
+    --w0: #0071e3; --w1: #a550d8; --w2: #c2410c;
+  }
+  [data-scheme="dark"] > * {
+    --text: #f5f5f7; --text-2: #a1a1a6; --line: rgb(255 255 255 / 14%);
+    --hover: rgb(255 255 255 / 8%); --press: rgb(255 255 255 / 16%); --fill: rgb(255 255 255 / 10%);
+    --card: rgb(255 255 255 / 7%); --material: rgb(38 38 42 / 80%); --field: rgb(255 255 255 / 8%);
+    --accent: #0a84ff; --warn: #ff9f0a; --paper: #f2f2f4; --paper-line: rgb(0 0 0 / 40%);
+    --w0: #0a84ff; --w1: #bf5af2; --w2: #ff9f0a;
+  }
+
+  /* ---------- the panel, as built ---------- */
+  .panel { position: relative; width: 320px; height: 460px; flex: none; display: flex; flex-direction: column;
+    overflow: hidden; border-radius: 12px; color: var(--text); background: var(--material);
+    -webkit-backdrop-filter: blur(30px) saturate(1.6); backdrop-filter: blur(30px) saturate(1.6);
+    box-shadow: 0 0 0 .5px var(--line), 0 14px 40px rgb(0 0 0 / 28%); user-select: none; -webkit-user-select: none; }
+  .header { display: flex; align-items: center; gap: 4px; flex: none; height: 36px; padding: 0 8px; border-bottom: 1px solid var(--line); }
+  .tab { display: flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 6px; color: var(--text-2); }
+  .tab.on { background: var(--hover); color: var(--text); font-weight: 600; }
+  .tab .count { color: var(--text-2); font-weight: 400; font-variant-numeric: tabular-nums; }
+  .n { min-width: 17px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 11px;
+    font-weight: 600; line-height: 17px; text-align: center; }
+  .ib { display: grid; place-items: center; flex: none; width: 22px; height: 22px; border-radius: 6px; color: var(--text-2); }
+  .ib:hover { background: var(--hover); color: var(--text); }
+  .list { flex: 1; min-height: 0; margin: 0; padding: 6px; overflow-y: auto; list-style: none; }
+  .r { display: flex; align-items: center; gap: 1px; height: 43px; padding: 0 4px 0 6px; border-radius: 8px; }
+  .r:hover { background: var(--hover); }
+  .pv { display: grid; place-items: center; flex: none; width: 34px; height: 34px; margin-right: 3px; }
+  .pv .pic { display: block; width: 32px; height: 32px; }
+  .txt { display: flex; flex-direction: column; flex: 1; min-width: 0; line-height: 1.25; }
+  .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+  .meta { overflow: hidden; color: var(--text-2); font-size: 11px; white-space: nowrap; }
+  .keep { display: flex; align-items: center; gap: 6px; height: 26px; margin: 0 0 6px; padding: 0 4px 0 16px; color: var(--text-2); font-size: 12px; }
+  .deck { margin-bottom: 6px; padding: 0 0 2px; border-radius: 10px; background: var(--card); box-shadow: 0 0 0 .5px var(--line); }
+  .deck.shut { padding-bottom: 0; }
+  .dh { display: flex; align-items: center; gap: 2px; height: 32px; padding: 0 4px 0 3px; }
+  .dh b { flex: none; font-weight: 600; margin-right: 4px; }
+  .dh i { flex: 1; color: var(--text-2); font-style: normal; font-variant-numeric: tabular-nums; }
+  .dh .ib svg { transition: none; }
+  .deck.shut .dh .ib:first-child svg { transform: rotate(-90deg); }
+  .tb { flex: none; height: 22px; padding: 0 7px; border-radius: 6px; color: var(--text-2); font-size: 12px; }
+  .deck ul { margin: 0; padding: 0 2px; list-style: none; }
+  .card { margin-bottom: 4px; border-radius: 10px; background: var(--card); box-shadow: 0 0 0 .5px var(--line); }
+  .chips { display: flex; gap: 4px; padding: 0 6px 8px 8px; }
+  .chip { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 6px; background: var(--fill); font-size: 12px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+
+  /* ---------- new in this round ---------- */
+  /* The bar: under the tabs, the panel's full width, on both tabs. */
+  .search { display: flex; align-items: center; gap: 6px; flex: none; height: 28px; margin: 6px 6px 0; padding: 0 4px 0 8px;
+    border-radius: 8px; background: var(--field); box-shadow: inset 0 0 0 .5px var(--line); color: var(--text-2); }
+  .search.right { flex-direction: row-reverse; padding: 0 8px 0 4px; }
+  /* With the caret in it: a grey ring, never the accent. With the panel's keyboard alone: nothing. */
+  .search.on { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-2) 60%, transparent); }
+  .search input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: none; color: var(--text); font: inherit; }
+  .search input::placeholder { color: var(--text-2); }
+  /* The part of a name that matches, in its word's colour. */
+  mark { padding: 1px 0; border-radius: 3px; color: inherit; background: color-mix(in srgb, var(--m) 28%, transparent);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--m) 55%, transparent); }
+  .none { padding: 26px 12px; color: var(--text-2); text-align: center; }
+  .none small { display: block; margin-top: 4px; font-size: 12px; }
+</style>
+</head>
+<body>
+
+<div class="top">
+  <h1>A search in the panel, round 2</h1>
+  <p>Click the panel, then type. Nothing here is the real app, and all names are made up.</p>
+  <div class="tools">
+    <label>Look</label>
+    <div class="seg" data-set="scheme"><button data-v="light">Light</button><button data-v="dark">Dark</button></div>
+    <label>Magnifier</label>
+    <div class="seg" data-set="side"><button data-v="left">On the left</button><button data-v="right">On the right</button></div>
+    <label>Try</label>
+    <div class="tries"><button data-try="mac">mac</button><button data-try="pptx">pptx</button><button data-try="labo pdf">labo pdf</button>
+      <button data-try="e">e</button><button data-try="zzz">zzz</button><button data-try="">empty</button></div>
+  </div>
+</div>
+
+<div class="stage">
+  <section class="way">
+    <div class="desk"><div class="panel"></div><div class="did"></div></div>
+  </section>
+</div>
+
+<div class="notes">
+  <h2>What to try</h2>
+  <ul>
+    <li>Click a row or an empty spot of the panel, not the bar, then type: the letters go into the bar.</li>
+    <li>Click outside the panel, on the coloured desk: the keyboard is back with the other app, and typing does nothing here.</li>
+    <li>Two words, as "labo pdf": a file must have both.</li>
+    <li>"e", then look at the numbers next to Shelf and Sift, and switch tabs.</li>
+    <li>"zzz": no match on either tab.</li>
+    <li>Escape, or the X in the bar.</li>
+  </ul>
+  <h2>Choices made in the drawing, to judge</h2>
+  <ul>
+    <li>The bar is always there, 28 high plus its margin: the list loses 34 of its height.</li>
+    <li>One search for both tabs. It stays when the tab changes.</li>
+    <li>While a search lasts, the number next to each tab is its number of matches, in grey on both.</li>
+    <li>A group with no match is hidden. One with a match shows "2 of 3" and unfolds. It is as it was once the bar is empty.</li>
+    <li>"Keep these as a group…" and "Open all" are hidden while a search lasts: they would act on rows that are out of sight.</li>
+    <li>Only a file's name is searched, not a group's name or a folder's. Case and accents do not count: "resume" finds "Résumé".</li>
+    <li>The button at the bottom stays.</li>
+    <li>Each word has its colour: blue, purple, orange, then blue again. Here a colour says which word matched, not a folder.</li>
+    <li>The bar's grey ring comes with the caret: at a click on the bar, or at the first letter typed. Escape takes both away.</li>
+  </ul>
+</div>
+
+<script>
+  const glyph = (d, s) => '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+    'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
+  const G = {
+    x: s => glyph('<path d="M18 6 6 18M6 6l12 12"/>', s),
+    find: s => glyph('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/>', s),
+    down: s => glyph('<path d="m6 9 6 6 6-6"/>', s),
+    plus: s => glyph('<path d="M5 12h14M12 5v14"/>', s),
+    more: s => glyph('<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>', s),
+    sliders: s => glyph('<path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/>', s),
+    layers: s => glyph('<path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/>' +
+      '<path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/>', s),
+  };
+  const esc = t => String(t).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+
+  const page = inner => '<rect x="5.5" y="1.5" width="21" height="29" rx="1.5" fill="var(--paper)" stroke="var(--paper-line)"/>' + inner;
+  const office = (letter, light, mid, dark) => '<rect x="8.5" y="1.5" width="20" height="25" rx="3" fill="var(--paper)" stroke="var(--paper-line)"/>' +
+    '<rect x="13" y="5.5" width="11" height="4" fill="' + light + '"/><rect x="13" y="10.5" width="11" height="4" fill="' + mid + '"/>' +
+    '<rect x="2" y="15" width="15" height="15" rx="3.5" fill="' + dark + '"/>' +
+    '<text x="9.5" y="26.6" font-size="11.5" font-weight="700" fill="#fff" text-anchor="middle" font-family="-apple-system, sans-serif">' + letter + '</text>';
+  const PICS = {
+    pdf: page('<rect x="8.5" y="5" width="11" height="2.4" fill="#3a3a3c"/><rect x="8.5" y="10" width="15" height="1.3" fill="#b4b4ba"/>' +
+      '<rect x="8.5" y="13" width="15" height="1.3" fill="#b4b4ba"/><rect x="8.5" y="17" width="15" height="9" fill="#d5e6ff"/>'),
+    png: '<rect x="2.5" y="5.5" width="27" height="21" rx="2.5" fill="#8cc4ff"/><circle cx="22" cy="12" r="3" fill="#ffd55c"/>' +
+      '<path d="M2.5 24 10 15l6 6 4-3.5 9.5 8V24a2.5 2.5 0 0 1-2.5 2.5H5A2.5 2.5 0 0 1 2.5 24Z" fill="#2f8f63"/>',
+    docx: office('W', '#5cb5ff', '#2f86f0', '#1b5dc4'),
+    pptx: office('P', '#ffab8a', '#f0703f', '#c43e1c'),
+    xlsx: office('X', '#7fdca4', '#33b56d', '#107c41'),
+  };
+  const ext = name => name.split('.').pop();
+  const pic = name => '<svg class="pic" viewBox="0 0 32 32" aria-hidden="true">' + PICS[ext(name)] + '</svg>';
+
+  const SHELF = {
+    loose: [['IMG_2291.png', '2.4 MB'], ['budget.xlsx', '31 KB']],
+    groups: [
+      {name: 'English', open: true, rows: [['Macbeth - act 3.pptx', '4.2 MB'], ['Poetry devices.pptx', '2.7 MB'], ['Essay structure.pptx', '1.1 MB']]},
+      {name: 'Physique', open: true, rows: [['Labo 4 - pendule.pdf', '1.2 MB'], ['Formules.pdf', '310 KB']]},
+      {name: 'Français', open: false, rows: [['Résumé de lecture.docx', '48 KB'], ['Macbeth - traduction.pdf', '890 KB']]},
+    ],
+  };
+  const SIFT = [['devoir 4 - cinématique.docx', '48 KB · 10:51'], ['Physique - labo 3.pdf', '1.2 MB · 10:42'], ['scan_0042.pdf', '640 KB · 10:15'],
+    ['essay draft v2.docx', '52 KB · 09:31'], ['IMG_2304.png', '1.9 MB · 08:02']];
+
+  const KEPT = {scheme: matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light', side: 'left'};
+  // `keys`: whether the panel has the keyboard. `bar`: whether the caret is in the bar, by a click on it or by typing.
+  const S = {tab: 'shelf', q: '', keys: false, bar: false};
+
+  /** A letter without its case or its accent, so that a place in the plain name is the same place in the name. */
+  const plain = text => [...text].map(c => (c.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()[0] || c)).join('');
+  const words = () => plain(S.q).split(/\s+/).filter(Boolean);
+
+  /** For each letter of a name, the number of the word that matches it, or -1. `null` when a word is missing. */
+  function marks(name) {
+    const text = plain(name), at = new Array(text.length).fill(-1);
+    const all = words().every((word, w) => {
+      let from = text.indexOf(word), found = false;
+      while (from >= 0) {
+        found = true;
+        for (let i = from; i < from + word.length; i++) if (at[i] < 0) at[i] = w;
+        from = text.indexOf(word, from + word.length);
+      }
+      return found;
+    });
+    return all ? at : null;
+  }
+  const matches = name => marks(name) !== null;
+
+  function shown(name) {
+    const at = marks(name), letters = [...name];
+    let html = '', open = -1;
+    letters.forEach((letter, i) => {
+      const w = at[i];
+      if (w !== open) {
+        if (open >= 0) html += '</mark>';
+        if (w >= 0) html += '<mark style="--m: var(--w' + (w % 3) + ')">';
+        open = w;
+      }
+      html += esc(letter);
+    });
+    return html + (open >= 0 ? '</mark>' : '');
+  }
+
+  const row = ([name, size]) => '<li class="r"><span class="pv">' + pic(name) + '</span><span class="txt"><span class="name">' + shown(name) +
+    '</span><span class="meta">' + ext(name).toUpperCase() + ' · ' + size + '</span></span><span class="ib">' + G.more(13) + '</span><span class="ib">' + G.x(13) + '</span></li>';
+
+  function shelf() {
+    const searching = words().length > 0;
+    const loose = SHELF.loose.filter(r => matches(r[0]));
+    let h = loose.map(row).join('');
+    if (!searching && loose.length) h += '<li class="keep">' + G.layers(13) + 'Keep these ' + loose.length + ' as a group…</li>';
+    for (const g of SHELF.groups) {
+      const rows = g.rows.filter(r => matches(r[0]));
+      if (searching && !rows.length) continue;
+      const open = searching || g.open;
+      h += '<li class="deck' + (open ? '' : ' shut') + '"><div class="dh"><span class="ib">' + G.down(13) + '</span><b>' + esc(g.name) + '</b><i>' +
+        (searching ? rows.length + ' of ' + g.rows.length : g.rows.length) + '</i>' + (searching ? '' : '<span class="tb">Open all</span>') +
+        '<span class="ib">' + G.more(13) + '</span></div>' + (open ? '<ul>' + rows.map(row).join('') + '</ul>' : '') + '</li>';
+    }
+    return h;
+  }
+
+  const sift = () => SIFT.filter(f => matches(f[0])).map(([name, meta]) => '<li class="card"><div class="r"><span class="pv">' + pic(name) +
+    '</span><span class="txt"><span class="name">' + shown(name) + '</span><span class="meta">' + ext(name).toUpperCase() + ' · ' + meta +
+    '</span></span></div><div class="chips"><span class="chip"><span class="dot" style="--c: #2fb350"></span>Chimie</span>' +
+    '<span class="chip"><span class="dot" style="--c: #a550d8"></span>English</span><span class="chip"><span class="dot" style="--c: #007aff"></span>Physique</span></div></li>').join('');
+
+  const counts = () => ({
+    shelf: [...SHELF.loose, ...SHELF.groups.flatMap(g => g.rows)].filter(r => matches(r[0])).length,
+    sift: SIFT.filter(f => matches(f[0])).length,
+  });
+
+  function render() {
+    const desk = document.querySelector('.desk'), panel = desk.querySelector('.panel');
+    desk.dataset.scheme = KEPT.scheme;
+    const searching = words().length > 0, n = counts();
+    const tab = (id, label, rest) => '<button class="tab' + (S.tab === id ? ' on' : '') + '" data-tab="' + id + '">' + label + ' ' +
+      (searching ? '<span class="count">' + n[id] + '</span>' : rest) + '</button>';
+    const list = S.tab === 'shelf' ? shelf() : sift();
+    const other = S.tab === 'shelf' ? 'sift' : 'shelf';
+    panel.innerHTML = '<div class="header">' + tab('shelf', 'Shelf', '<span class="count">' + SHELF.loose.length + '</span>') +
+      tab('sift', 'Sift', '<span class="n">' + SIFT.length + '</span>') + '<span style="flex:1"></span><span class="ib">' + G.sliders(14) +
+      '</span><span class="ib">' + G.x(14) + '</span></div>' +
+      '<div class="search' + (KEPT.side === 'right' ? ' right' : '') + (S.keys && S.bar ? ' on' : '') + '">' + G.find(13) +
+      '<input placeholder="Search" aria-label="Search" spellcheck="false" autocomplete="off">' +
+      (S.q ? '<button class="ib" data-clear title="Empty the search" aria-label="Empty the search">' + G.x(12) + '</button>' : '') + '</div>' +
+      '<ul class="list">' + (searching && !n[S.tab]
+        ? '<li class="none">No match on this tab.' + (n[other] ? '<small>' + n[other] + ' on ' + (other === 'sift' ? 'Sift' : 'Shelf') + '.</small>' : '') + '</li>'
+        : list) + '</ul>' +
+      (S.tab === 'shelf' ? '<div style="flex:none;padding:6px;border-top:1px solid var(--line)"><div style="display:flex;align-items:center;' +
+        'justify-content:center;gap:6px;height:26px;border-radius:7px;background:var(--fill)">' + G.plus(13) + 'Add all open in PowerPoint</div></div>' : '');
+    const input = panel.querySelector('input');
+    input.value = S.q;
+    if (S.keys && S.bar) { input.focus(); input.setSelectionRange(S.q.length, S.q.length); }
+    desk.querySelector('.did').textContent = S.keys
+      ? 'The panel has the keyboard: what you type goes into the bar.'
+      : 'PowerPoint has the keyboard. Click the panel, then type.';
+    document.querySelectorAll('.seg').forEach(seg => seg.querySelectorAll('button').forEach(b => {
+      b.setAttribute('aria-pressed', String(KEPT[seg.dataset.set] === b.dataset.v));
+    }));
+  }
+
+  document.addEventListener('click', event => {
+    const target = event.target;
+    const set = target.closest('.seg button');
+    if (set) { KEPT[set.parentElement.dataset.set] = set.dataset.v; return render(); }
+    const tried = target.closest('[data-try]');
+    if (tried) { S.q = tried.dataset.try; S.keys = true; S.bar = S.q !== ''; return render(); }
+    // A click in the panel gives it the keyboard. A click on the desk gives it back.
+    if (target.closest('.panel')) {
+      S.keys = true;
+      S.bar = !!target.closest('.search');
+      const tab = target.closest('[data-tab]');
+      if (tab) S.tab = tab.dataset.tab;
+      if (target.closest('[data-clear]')) S.q = '';
+      return render();
+    }
+    if (target.closest('.desk')) { S.keys = S.bar = false; render(); }
+  });
+
+  document.addEventListener('input', event => {
+    if (!event.target.matches('.search input')) return;
+    S.q = event.target.value;
+    S.bar = true;
+    render();
+  });
+
+  document.addEventListener('keydown', event => {
+    if (!S.keys) return;
+    if (event.key === 'Escape') { S.q = ''; S.bar = false; return render(); }
+    // Typed with the panel's keyboard but outside the bar: the letter goes into the bar all the same.
+    if (event.target.matches('.search input') || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key.length === 1) { S.q += event.key; S.bar = true; event.preventDefault(); render(); }
+    else if (event.key === 'Backspace') { S.q = S.q.slice(0, -1); event.preventDefault(); render(); }
+  });
+
+  render();
+</script>
+</body>
+</html>

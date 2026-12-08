@@ -100,6 +100,70 @@ html[data-platform="other"] .panel {
     }
 }
 
+// The search bar: under the header, the panel's full width, whichever view shows.
+.panel_search {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+    height: $search - 6px;
+    margin: 6px 6px 0;
+    padding: 0 4px 0 8px;
+    border-radius: 8px;
+    background: var(--card);
+    box-shadow: inset 0 0 0 0.5px var(--line);
+    color: var(--text-2);
+    cursor: text;
+
+    // With the caret in it: a thin grey ring, never the accent. While the panel merely has the keyboard: nothing.
+    &:focus-within {
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-2) 60%, transparent);
+    }
+
+    svg {
+        flex: none;
+    }
+
+    input {
+        flex: 1;
+        min-width: 0;
+        height: 100%;
+        padding: 0;
+        border: 0;
+        outline: 0;
+        background: none;
+        color: var(--text);
+        user-select: text;
+        -webkit-user-select: text;
+
+        &::placeholder {
+            color: var(--text-2);
+        }
+    }
+}
+
+// The part of a file's name that matches a word of the search, in that word's colour (`--word`, set on the mark).
+.panel_mark {
+    padding: 1px 0;
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--word) 28%, transparent);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--word) 55%, transparent);
+    color: inherit;
+}
+
+// In place of a view's list, when the search finds nothing in it.
+.panel_none {
+    padding: 26px 12px;
+    color: var(--text-2);
+    text-align: center;
+
+    small {
+        display: block;
+        margin-top: 4px;
+        font-size: 12px;
+    }
+}
+
 // A small square button with an icon. Every view uses it.
 .panel_button {
     display: grid;
@@ -120,6 +184,25 @@ html[data-platform="other"] .panel {
 
     &:active {
         background: var(--press);
+    }
+}
+
+// A file's picture, in a square of its own (Preview.tsx). Until it comes, and where the system gives none: a drawn
+// icon. The square, the room on its left and the room on its right add up to 43: the name starts at the same place
+// whatever the picture's size. Sift's cards and the shelf's rows use it.
+.panel_preview {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 34px;
+    height: 34px;
+    margin-right: 3px;
+    color: var(--text-2);
+
+    img {
+        display: block;
+        width: 100%;
+        height: 100%;
     }
 }
 

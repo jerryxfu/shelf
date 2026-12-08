@@ -15,7 +15,17 @@ name in them is made up. None is part of the app.
 - `stub.js`: stands in for the core, to picture the built page in headless Chrome. Build the page with
   `pnpm exec vite build --outDir <scratch>/dist`, copy `stub.js` there, put `<script src="/stub.js"></script>`
   before the page's own script in `index.html`, and serve the folder on localhost. `?w=shelf` is the panel,
-  `?page=ai` the AI page, `&down=1` a server that does not answer, `&dark=1` dark mode.
+  `&tab=shelf` its Shelf tab with made-up rows and groups (`&loose=0` for no row out of a group, `&groups=0` for no
+  group), `?page=ai` the AI page (`general`, `sift`, `storage` the others), `&down=1` a server that does not answer, `&dark=1` dark mode. `&act=<script>` runs
+  a script once the page has loaded, to click the view into a state: the shelf's stand-ins change it as the core would.
+  In such a script `emit("tauri://drag-over", {position: {x: 160, y: 300}})` holds files over the panel.
+  `&older=1` gives Sift older downloads and a hidden file. In an `&act=` script, `type("labo pdf")` types in the
+  search bar, the panel's or the settings window's.
+  The Sift page has three made-up folders, one of them not there (`&cards=0` for none). `&large=1` is an action
+  log past 1 MB.
+  `&front=PowerPoint` puts that app in front, so the Shelf tab has its button: a click adds two made-up files,
+  and a second says "Already on the shelf." `&answer=denied` is a no from macOS, `&answer=gone` a file that is
+  not on this Mac.
 - `windres-standin.sh`: lets the Windows linter run on a Mac. Give its full path in
   `RC_x86_64_pc_windows_msvc`.
 - `question/ask5.py <model> <variant>...`: tries wordings of Sift's question on 45 made-up files, against LM

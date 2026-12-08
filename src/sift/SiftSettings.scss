@@ -33,6 +33,18 @@
     }
 }
 
+// In a search, a card with no match: dimmed, but for what says that its folder is not there.
+.folder_card--out {
+    > .folder_grip,
+    > .folder_body > :not(.folder_label--warn),
+    > .folder_head > :not(.folder_icon, .folder_text, .folder_tools),
+    > .folder_head > .folder_text > .folder_path,
+    &:not(.folder_card--gone) > .folder_head > .folder_text > .folder_name,
+    &:not(.folder_card--gone) > .folder_head > .folder_icon {
+        opacity: 0.3;
+    }
+}
+
 .folder_head {
     display: flex;
     align-items: center;
@@ -107,6 +119,22 @@ input.folder_name {
         &::placeholder {
             color: var(--text-2);
         }
+    }
+}
+
+// In a search that found something in the name, the name is drawn as words, which can have marks. A click gives
+// the field back. It takes the field's place to the pixel.
+span.folder_name--marked {
+    cursor: text;
+}
+
+// The keywords the search found that are not in sight, at the bottom of the card.
+.folder_body.folder_unseen {
+    margin-top: -4px;
+    padding-top: 0;
+
+    .folder_label {
+        color: var(--text);
     }
 }
 

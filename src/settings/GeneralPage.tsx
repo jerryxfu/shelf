@@ -1,7 +1,7 @@
 import {useState} from "react";
 
 import {type General, readGeneral, restartShelf, saveTheme, setModule} from "./api.ts";
-import {Problem, Section, Switch, Title} from "./controls.tsx";
+import {Line, Problem, Section, Switch, Title, useLine} from "./controls.tsx";
 import type {Theme} from "../panel/api.ts";
 import {THEMES, useSystemDark, wearTheme} from "../panel/theme.ts";
 import {isMac} from "../platform.ts";
@@ -52,49 +52,66 @@ export default function GeneralPage({general, onChanged}: Props) {
             <Title>General</Title>
             {note && <p className="set_note">{note}</p>}
 
-            <Section title="Modules"/>
-            <div className="set_card">
-                {general.modules.map((module) => (
-                    <div key={module.id} className="set_line">
-                        <span className="set_text">
-                            <span>{module.name}</span>
-                            <small>{module.about}</small>
-                        </span>
-                        <Switch on={module.on} label={module.name}
-                                onChange={(on) => keep(setModule(module.id, on))}/>
-                    </div>
-                ))}
-                {waits && (
-                    <div className="set_line set_line--note">
-                        <span className="set_text">This takes effect when Shelf starts again.</span>
-                        <button className="set_btn" onClick={() => restartShelf().catch(console.error)}>
-                            Restart Shelf
-                        </button>
-                    </div>
-                )}
-            </div>
+            <Section title="Modules">
+                <div className="set_card">
+                    {general.modules.map((module) => (
+                        <Line key={module.id} name={module.name} about={module.about}>
+                            <Switch on={module.on} label={module.name}
+                                    onChange={(on) => keep(setModule(module.id, on))}/>
+                        </Line>
+                    ))}
+                    {waits && (
+                        <div className="set_line set_line--note">
+                            <span className="set_text">This takes effect when Shelf starts again.</span>
+                            <button className="set_btn" onClick={() => restartShelf().catch(console.error)}>
+                                Restart Shelf
+                            </button>
+                        </div>
+                    )}
+                </div>
+            </Section>
 
-            <Section title="Theme"/>
-            <div className="set_card">
-                {MODES.map((mode) => (
-                    <div key={mode}>
-                        <div className="set_swatch_label">
-                            When {isMac ? "the Mac" : "Windows"} is in <b>{mode} mode</b>
-                            {(mode === "dark") === systemDark && " (now)"}
-                        </div>
-                        <div className="set_swatches">
-                            {THEMES[mode].map((name) => (
-                                <button key={name} className="set_swatch"
-                                        aria-pressed={general.theme[mode] === name}
-                                        onClick={() => wear({...general.theme, [mode]: name})}>
-                                    <i className="theme_swatch" data-name={name} data-mode={mode}/>
-                                    {capital(name)}
-                                </button>
-                            ))}
-                        </div>
-                    </div>
+            <Section title="Theme">
+                <div className="set_card">
+                    {MODES.map((mode) => (
+                        <ThemeLine key={mode} mode={mode} now={(mode === "dark") === systemDark}
+                                   chosen={general.theme[mode]}
+                                   onChoose={(name) => wear({...general.theme, [mode]: name})}/>
+                    ))}
+                </div>
+            </Section>
+        </>
+    );
+}
+
+type ThemeProps = {
+    mode: typeof MODES[number];
+    /** Whether the system is in this mode now. */
+    now: boolean;
+    chosen: string;
+    onChoose(name: string): void;
+};
+
+/** The themes for one of the system's two modes, as pictures to click. */
+function ThemeLine({mode, now, chosen, onChoose}: ThemeProps) {
+    const system = isMac ? "the Mac" : "Windows";
+    const {hit, out, mark} = useLine([`When ${system} is in ${mode} mode`]);
+
+    return (
+        <div className={out ? "set_out" : undefined} data-hit={hit || undefined}>
+            <div className="set_swatch_label">
+                {mark(`When ${system} is in `)}<b>{mark(`${mode} mode`)}</b>
+                {now && " (now)"}
+            </div>
+            <div className="set_swatches">
+                {THEMES[mode].map((name) => (
+                    <button key={name} className="set_swatch" aria-pressed={chosen === name}
+                            onClick={() => onChoose(name)}>
+                        <i className="theme_swatch" data-name={name} data-mode={mode}/>
+                        {capital(name)}
+                    </button>
                 ))}
             </div>
-        </>
+        </div>
     );
 }

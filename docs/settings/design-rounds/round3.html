@@ -1,0 +1,318 @@
+<!doctype html>
+<!--
+  Shelf: a search in the settings window, third design round (8 Dec 2026). A clickable mock-up, not code to copy.
+
+  What it shows, next to the window as built (a sidebar with four pages, each a few sections of lines):
+  - A search bar at the top of the sidebar, above the pages.
+  - The same matching as the panel's search: every word must be found, in any order, each marked in its colour.
+    Case and accents do not count.
+  - The pages stay as they are. A line that does not match is dimmed, and keeps its place.
+  - Only a line that matches has marks. In the sidebar, a page says how many of its lines match, as "(2)". One
+    with none is dimmed.
+  - The window goes to the first page with a match when the page that shows has none.
+  - Letters only go into the bar when the caret is in it: the pages have fields of their own.
+
+  Changed after Jerry's first look: hiding the lines with no match was drawn next to dimming, and dimming was
+  chosen. The numbers in the sidebar got their brackets. Folder names and keywords are searched: that was a
+  switch too.
+
+  The controls are drawings: no switch here changes anything. All names are made up.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shelf: search in the settings, design round 3</title>
+<style>
+  :root { color-scheme: light dark; --page: #ececf0; --ink: #1d1d1f; --ink-2: #6e6e73; --seg: rgb(0 0 0 / 7%); --seg-on: #fff; }
+  @media (prefers-color-scheme: dark) {
+    :root { --page: #161618; --ink: #f5f5f7; --ink-2: #a1a1a6; --seg: rgb(255 255 255 / 10%); --seg-on: #636366; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 20px 12px 40px; background: var(--page); color: var(--ink);
+    font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+  button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: default; }
+
+  .top { max-width: 760px; margin: 0 auto 18px; }
+  .top h1 { margin: 0 0 2px; font-size: 17px; font-weight: 600; }
+  .top p { margin: 0 0 12px; color: var(--ink-2); }
+  .tools { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 8px 12px; }
+  .tools label { color: var(--ink-2); }
+  .seg { display: inline-flex; flex-wrap: wrap; padding: 2px; border-radius: 8px; background: var(--seg); justify-self: start; }
+  .seg button { padding: 3px 12px; border-radius: 6px; color: var(--ink-2); }
+  .seg button[aria-pressed="true"] { background: var(--seg-on); color: var(--ink); box-shadow: 0 0 0 .5px rgb(0 0 0 / 14%), 0 1px 2px rgb(0 0 0 / 14%); }
+  .tries { display: flex; flex-wrap: wrap; gap: 6px; }
+  .tries button { padding: 3px 10px; border-radius: 8px; background: var(--seg); }
+
+  .desk { width: fit-content; max-width: 100%; margin: 0 auto; padding: 26px; border-radius: 18px; overflow-x: auto; }
+  .desk[data-scheme="light"] { background: linear-gradient(135deg, #aebfe6, #e6c3d6 55%, #f2dbb8); }
+  .desk[data-scheme="dark"] { background: linear-gradient(135deg, #1b2748, #3d2545 55%, #46331f); }
+  .notes { max-width: 760px; margin: 30px auto 0; }
+  .notes h2 { font-size: 14px; margin: 22px 0 6px; }
+  .notes ul { margin: 0; padding-left: 18px; }
+  .notes li { margin: 3px 0; }
+
+  [data-scheme="light"] > * {
+    --text: #1d1d1f; --text-2: #6e6e73; --line: rgb(0 0 0 / 12%); --hover: rgb(0 0 0 / 6%); --press: rgb(0 0 0 / 10%);
+    --fill: rgb(0 0 0 / 6%); --card: rgb(255 255 255 / 70%); --solid: #f5f5f7; --side: #e9e9ee; --field: rgb(255 255 255 / 80%);
+    --accent: #0071e3; --w0: #0071e3; --w1: #a550d8; --w2: #c2410c;
+  }
+  [data-scheme="dark"] > * {
+    --text: #f5f5f7; --text-2: #a1a1a6; --line: rgb(255 255 255 / 14%); --hover: rgb(255 255 255 / 8%); --press: rgb(255 255 255 / 14%);
+    --fill: rgb(255 255 255 / 10%); --card: rgb(255 255 255 / 7%); --solid: #2a2a2e; --side: #232327; --field: rgb(255 255 255 / 8%);
+    --accent: #0a84ff; --w0: #0a84ff; --w1: #bf5af2; --w2: #ff9f0a;
+  }
+
+  /* ---------- the window, as built ---------- */
+  .win { display: flex; width: 640px; height: 480px; flex: none; border-radius: 12px; overflow: hidden; color: var(--text); background: var(--solid);
+    box-shadow: 0 0 0 .5px var(--line), 0 18px 50px rgb(0 0 0 / 32%); user-select: none; -webkit-user-select: none; }
+  .side { width: 158px; flex: none; padding: 0 8px 10px; background: var(--side); border-right: 1px solid var(--line); }
+  .lights { display: flex; align-items: center; gap: 8px; height: 38px; padding-left: 6px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; background: var(--press); }
+  .nav { display: flex; align-items: center; gap: 8px; width: 100%; height: 28px; padding: 0 8px; border-radius: 6px; text-align: left; }
+  .nav:hover { background: var(--hover); }
+  .nav[aria-current="page"] { background: var(--press); font-weight: 600; }
+  .nav span { flex: 1; }
+  .nav svg { flex: none; color: var(--text-2); }
+  .pane { flex: 1; min-width: 0; padding: 0 20px 20px; overflow-y: auto; }
+  .pane h2 { height: 44px; margin: 0; display: flex; align-items: center; font-size: 15px; font-weight: 600; }
+  .sect h3 { margin: 16px 0 6px; font-size: 13px; font-weight: 600; }
+  .sect:first-of-type h3 { margin-top: 2px; }
+  .card { border-radius: 10px; background: var(--card); box-shadow: 0 0 0 .5px var(--line); }
+  .line { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 6px 10px 6px 12px; }
+  .line + .line { border-top: 1px solid var(--line); }
+  .line .what { flex: 1; min-width: 0; }
+  .line .what small { display: block; color: var(--text-2); font-size: 11px; }
+  .switch { position: relative; flex: none; width: 32px; height: 19px; border-radius: 10px; background: var(--press); }
+  .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 15px; height: 15px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 25%); }
+  .switch.on { background: var(--accent); }
+  .switch.on::after { transform: translateX(13px); }
+  .pill { flex: none; height: 24px; padding: 0 9px; border-radius: 6px; background: var(--fill); font-size: 12px; line-height: 24px; white-space: nowrap; }
+  .val { flex: none; color: var(--text-2); font-size: 12px; }
+
+  /* ---------- new in this round ---------- */
+  /* The bar, at the top of the sidebar. No ring until the caret is in it, then a thin grey one, as in the panel. */
+  .search { display: flex; align-items: center; gap: 5px; height: 26px; margin: 0 0 8px; padding: 0 3px 0 7px; border-radius: 7px;
+    background: var(--field); box-shadow: inset 0 0 0 .5px var(--line); color: var(--text-2); }
+  .search:focus-within { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-2) 60%, transparent); }
+  .search input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: none; color: var(--text); font: inherit; }
+  .search input::placeholder { color: var(--text-2); }
+  .ib { display: grid; place-items: center; flex: none; width: 20px; height: 20px; border-radius: 5px; color: var(--text-2); }
+  .ib:hover { background: var(--hover); color: var(--text); }
+  /* A page's number of matches. A page with none is dimmed. */
+  .nav small { flex: none; color: var(--text-2); font-size: 11px; font-weight: 400; font-variant-numeric: tabular-nums; }
+  .nav.none { opacity: .4; }
+  /* A line that does not match: dimmed, or hidden. */
+  .line.out, .sect.out h3 { opacity: .3; }
+  .hide .line.out, .hide .sect.out { display: none; }
+  .hide .line.out + .line { border-top: 0; }
+  mark { padding: 1px 0; border-radius: 3px; color: inherit; background: color-mix(in srgb, var(--m) 28%, transparent);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--m) 55%, transparent); }
+  .nothing { padding: 60px 20px; color: var(--text-2); text-align: center; }
+</style>
+</head>
+<body>
+
+<div class="top">
+  <h1>A search in the settings window, round 3</h1>
+  <p>Click the bar at the top of the sidebar, then type. Nothing here is the real app, and all names are made up.</p>
+  <div class="tools">
+    <label>Look</label>
+    <div class="seg" data-set="scheme"><button data-v="light">Light</button><button data-v="dark">Dark</button></div>
+    <label>Try</label>
+    <div class="tries"><button data-try="theme">theme</button><button data-try="hidden">hidden</button><button data-try="mo">mo</button>
+      <button data-try="download guess">download guess</button><button data-try="invoice">invoice</button><button data-try="zzz">zzz</button>
+      <button data-try="">empty</button></div>
+  </div>
+</div>
+
+<div class="desk"><div class="win"></div></div>
+
+<div class="notes">
+  <h2>What to try</h2>
+  <ul>
+    <li>"theme": the two lines of the Theme section, on General. The other lines of the page are dimmed.</li>
+    <li>"hidden" while General shows: the window goes to Sift, the first page with a match.</li>
+    <li>"mo": matches on three pages. Click each page in the sidebar.</li>
+    <li>"download guess": two words, two colours.</li>
+    <li>"invoice": a keyword of the Taxes folder. "chimie": a folder inside Session 3. The name that matched shows under the line.</li>
+    <li>"zzz": no match anywhere.</li>
+  </ul>
+  <h2>Choices made in the drawing, to judge</h2>
+  <ul>
+    <li>What is searched: a line's words, the title of its section, and on the Sift page the folders' names and keywords. A section's title that matches brings all its lines.</li>
+    <li>A line with no match is dimmed and keeps its place. Nothing on a page moves.</li>
+    <li>A page with no match can still be clicked. It then shows all its lines dimmed.</li>
+    <li>Escape, or the X, empties the bar. The page that shows stays.</li>
+    <li>Typing with the caret elsewhere does not go to the bar: the pages have fields of their own.</li>
+  </ul>
+</div>
+
+<script>
+  const glyph = (d, s) => '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+    'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
+  const G = {
+    x: s => glyph('<path d="M18 6 6 18M6 6l12 12"/>', s),
+    find: s => glyph('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/>', s),
+    general: s => glyph('<path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/>', s),
+    sift: s => glyph('<path d="M3 6h18M7 12h10M10 18h4"/>', s),
+    ai: s => glyph('<path d="M9.94 15.5A2 2 0 0 0 8.5 14.06l-6.14-1.58a.5.5 0 0 1 0-.96L8.5 9.94A2 2 0 0 0 9.94 8.5l1.58-6.14a.5.5 0 0 1 .96 0L14.06 8.5A2 2 0 0 0 15.5 9.94l6.14 1.58a.5.5 0 0 1 0 .96L15.5 14.06a2 2 0 0 0-1.44 1.44l-1.58 6.14a.5.5 0 0 1-.96 0z"/>', s),
+    storage: s => glyph('<path d="M22 12H2M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1zM6 16h.01M10 16h.01"/>', s),
+  };
+  const esc = t => String(t).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+
+  // The pages. A line: its words, the small words under them if any, what is drawn at its right end, and `deep`,
+  // the names and keywords of a folder, which are searched too.
+  const sw = on => '<span class="switch' + (on ? ' on' : '') + '"></span>';
+  const pill = t => '<span class="pill">' + t + '</span>';
+  const val = t => '<span class="val">' + t + '</span>';
+  const PAGES = [
+    {id: 'general', label: 'General', sections: [
+      {title: 'Modules', lines: [
+        {t: 'Shelf', s: 'Keeps files at hand, in groups', c: sw(true)},
+        {t: 'Sift', s: 'Moves new downloads into folders', c: sw(true)},
+        {t: 'AI', s: 'A local model for the other modules', c: sw(true)},
+      ]},
+      {title: 'Theme', lines: [
+        {t: 'In light mode', c: pill('Dawn')},
+        {t: 'In dark mode', c: pill('Dusk')},
+      ]},
+    ]},
+    {id: 'sift', label: 'Sift', sections: [
+      {title: 'Folders', lines: [
+        {t: 'Session 3', s: 'Folders inside', c: val('4 destinations'), deep: 'Chimie English Histoire Physique'},
+        {t: 'Taxes', s: 'This folder', c: val('2 keywords'), deep: 'invoice receipt'},
+        {t: 'Add folder…', c: ''},
+      ]},
+      {title: 'Watched folder', lines: [{t: 'Downloads', c: pill('Choose…')}]},
+      {title: 'Notifications', lines: [
+        {t: 'Notify me when a download has a guess', c: sw(true)},
+        {t: 'Move the download when the guess is sure', c: sw(false)},
+      ]},
+      {title: 'Hidden files', lines: [{t: 'A hidden file comes back after', c: pill('6 months')}]},
+    ]},
+    {id: 'ai', label: 'AI', sections: [
+      {title: 'Model', lines: [
+        {t: 'Server', c: val('http://localhost:1234')},
+        {t: 'Model', c: pill('Automatic')},
+      ]},
+      {title: 'Used by', lines: [{t: 'Sift', s: 'The model was right 12 times out of 15.', c: sw(true)}]},
+      {title: 'Try it', lines: [{t: 'Ask about a made-up file', c: pill('Try')}]},
+    ]},
+    {id: 'storage', label: 'Storage', sections: [
+      {title: "Shelf's own files", lines: [
+        {t: 'Settings', c: pill('Reset')},
+        {t: 'Action log', s: 'What was moved, for Undo', c: pill('Clear')},
+        {t: 'Files put aside', c: pill('Clear')},
+        {t: 'Shelf', s: 'The files kept on the shelf', c: val('7 files, 2 groups')},
+      ]},
+    ]},
+  ];
+
+  const KEPT = {scheme: matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light', out: 'dim', deep: 'yes'};
+  const S = {page: 'general', q: ''};
+
+  const plain = text => [...text].map(c => (c.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()[0] || c)).join('');
+  const words = () => plain(S.q).split(/\s+/).filter(Boolean);
+  const has = (text, word) => plain(text).includes(word);
+
+  /** Whether a line matches: every word is in its own words, in its section's title, or in its names when searched. */
+  function matches(section, line) {
+    const text = [section.title, line.t, line.s || '', KEPT.deep === 'yes' ? line.deep || '' : ''].join('\n');
+    return words().every(word => has(text, word));
+  }
+  const count = page => page.sections.reduce((n, section) => n + section.lines.filter(line => matches(section, line)).length, 0);
+
+  /** A text with each part that matches a word marked in that word's colour. */
+  function shown(text) {
+    const flat = plain(text), at = new Array(flat.length).fill(-1);
+    words().forEach((word, w) => {
+      for (let from = flat.indexOf(word); from >= 0; from = flat.indexOf(word, from + word.length)) {
+        for (let i = from; i < from + word.length; i++) if (at[i] < 0) at[i] = w;
+      }
+    });
+    let html = '', open = -1;
+    [...text].forEach((letter, i) => {
+      if (at[i] !== open) {
+        if (open >= 0) html += '</mark>';
+        if (at[i] >= 0) html += '<mark style="--m: var(--w' + (at[i] % 3) + ')">';
+        open = at[i];
+      }
+      html += esc(letter);
+    });
+    return html + (open >= 0 ? '</mark>' : '');
+  }
+
+  function render(keepCaret) {
+    const desk = document.querySelector('.desk'), win = desk.querySelector('.win');
+    desk.dataset.scheme = KEPT.scheme;
+    const searching = words().length > 0;
+    const page = PAGES.find(p => p.id === S.page);
+    const total = PAGES.reduce((n, p) => n + count(p), 0);
+
+    let side = '<div class="lights"><i></i><i></i><i></i></div><div class="search">' + G.find(12) +
+      '<input placeholder="Search" aria-label="Search the settings" spellcheck="false" autocomplete="off">' +
+      (S.q ? '<button class="ib" data-clear title="Empty the search" aria-label="Empty the search">' + G.x(11) + '</button>' : '') + '</div>';
+    for (const p of PAGES) {
+      const n = count(p);
+      side += '<button class="nav' + (searching && !n ? ' none' : '') + '" data-page="' + p.id + '"' + (p.id === S.page ? ' aria-current="page"' : '') +
+        '>' + G[p.id](15) + '<span>' + p.label + '</span>' + (searching && n ? '<small>(' + n + ')</small>' : '') + '</button>';
+    }
+
+    let pane = '<h2>' + page.label + '</h2>';
+    if (searching && KEPT.out === 'hide' && !count(page)) {
+      pane += '<div class="nothing">' + (total ? 'No match on this page.' : 'No match in the settings.') + '</div>';
+    } else {
+      for (const section of page.sections) {
+        const lines = section.lines.map(line => ({line, in: !searching || matches(section, line)}));
+        pane += '<div class="sect' + (lines.some(l => l.in) ? '' : ' out') + '"><h3>' + (lines.some(l => l.in) ? shown(section.title) : esc(section.title)) + '</h3><div class="card">' +
+          lines.map(({line, in: isIn}) => '<div class="line' + (isIn ? '' : ' out') + '"><span class="what">' + (isIn ? shown(line.t) : esc(line.t)) +
+            (line.s ? '<small>' + (isIn ? shown(line.s) : esc(line.s)) + '</small>' : '') +
+            (isIn && searching && KEPT.deep === 'yes' && line.deep && words().some(w => has(line.deep, w))
+              ? '<small>' + shown(line.deep.split(' ').filter(name => words().some(w => has(name, w))).join(', ')) + '</small>' : '') +
+            '</span>' + line.c + '</div>').join('') + '</div></div>';
+      }
+      if (searching && !total) pane = '<h2>' + page.label + '</h2><div class="nothing">No match in the settings.</div>';
+    }
+
+    win.innerHTML = '<div class="side">' + side + '</div><div class="pane' + (KEPT.out === 'hide' ? ' hide' : '') + '">' + pane + '</div>';
+    const input = win.querySelector('input');
+    input.value = S.q;
+    if (keepCaret) { input.focus(); input.setSelectionRange(S.q.length, S.q.length); }
+    document.querySelectorAll('.seg').forEach(seg => seg.querySelectorAll('button').forEach(b => {
+      b.setAttribute('aria-pressed', String(KEPT[seg.dataset.set] === b.dataset.v));
+    }));
+  }
+
+  /** Takes a new search. When the page that shows has no match, the window goes to the first page that has one. */
+  function search(text) {
+    S.q = text;
+    if (words().length && !count(PAGES.find(p => p.id === S.page))) {
+      const first = PAGES.find(p => count(p) > 0);
+      if (first) S.page = first.id;
+    }
+  }
+
+  document.addEventListener('click', event => {
+    const target = event.target;
+    const set = target.closest('.seg button');
+    if (set) { KEPT[set.parentElement.dataset.set] = set.dataset.v; search(S.q); return render(false); }
+    const tried = target.closest('[data-try]');
+    if (tried) { search(tried.dataset.try); return render(true); }
+    if (target.closest('[data-clear]')) { S.q = ''; return render(true); }
+    const nav = target.closest('[data-page]');
+    if (nav) { S.page = nav.dataset.page; render(false); }
+  });
+  document.addEventListener('input', event => {
+    if (!event.target.matches('.search input')) return;
+    search(event.target.value);
+    render(true);
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && event.target.matches('.search input')) { S.q = ''; render(true); }
+  });
+
+  render(false);
+</script>
+</body>
+</html>

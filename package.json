@@ -8,6 +8,7 @@
         "dev": "vite",
         "build": "tsc -b && vite build",
         "type-check": "tsc -b --noEmit",
+        "test": "node --test src/panel/search.test.ts",
         "preview": "vite preview",
         "tauri": "tauri",
         "release:mac": "bash scripts/release-mac.sh"

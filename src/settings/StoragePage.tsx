@@ -1,7 +1,7 @@
 import {useEffect, useState} from "react";
 
 import {clearStored, readStorage, showStorage, type Storage} from "./api.ts";
-import {Section, Title} from "./controls.tsx";
+import {Line, Section, Title} from "./controls.tsx";
 import {formatSize} from "../format.ts";
 import {fileManager} from "../platform.ts";
 
@@ -44,46 +44,43 @@ export default function StoragePage({looks, onChanged}: Props) {
             <Title>Storage</Title>
             {note && <p className="set_note">{note}</p>}
 
-            <Section title="Shelf's own files" aside={`${sizeOf(total)} in all`}>
+            <Section title="Shelf's own files" aside={`${sizeOf(total)} in all`} tools={(
                 <button className="set_btn set_btn--plain" onClick={() => showStorage().catch((error: unknown) => setNote(String(error)))}>
                     Show in {fileManager}
                 </button>
-            </Section>
-            <div className="set_card">
-                {storage.files.map((file) => (
-                    <div key={file.file} className="set_rows">
-                        <div className="set_line">
-                            <span className="set_text">
-                                <span>{file.title}</span>
-                                <small>{file.about}{file.size > 0 && file.detail && ` ${file.detail}.`}</small>
-                            </span>
-                            <span className={file.large ? "set_size set_size--warn" : "set_size"}>{sizeOf(file.size)}</span>
-                            {file.warning !== null && (
-                                <button className="set_btn" disabled={file.size === 0}
-                                        onClick={() => setAsking(asking === file.file ? undefined : file.file)}>
-                                    {file.verb}…
-                                </button>
+            )}>
+                <div className="set_card">
+                    {storage.files.map((file) => (
+                        <div key={file.file} className="set_rows">
+                            <Line name={file.title} about={file.about + (file.size > 0 && file.detail ? ` ${file.detail}.` : "")}>
+                                <span className={file.large ? "set_size set_size--warn" : "set_size"}>{sizeOf(file.size)}</span>
+                                {file.warning !== null && (
+                                    <button className="set_btn" disabled={file.size === 0}
+                                            onClick={() => setAsking(asking === file.file ? undefined : file.file)}>
+                                        {file.verb}…
+                                    </button>
+                                )}
+                            </Line>
+                            {file.large && asking !== file.file && (
+                                <div className="set_line set_line--note set_line--warn">
+                                    <span className="set_text">This file has grown large. Clear it to free the space.</span>
+                                </div>
+                            )}
+                            {asking === file.file && (
+                                <div className="set_line set_line--note set_line--danger">
+                                    <span className="set_text">{file.warning}</span>
+                                    <button className="set_btn set_btn--plain" onClick={() => setAsking(undefined)}>
+                                        Cancel
+                                    </button>
+                                    <button className="set_btn set_btn--danger" onClick={() => clear(file.file)}>
+                                        {file.verb}
+                                    </button>
+                                </div>
                             )}
                         </div>
-                        {file.large && asking !== file.file && (
-                            <div className="set_line set_line--note set_line--warn">
-                                <span className="set_text">This file has grown large. Clear it to free the space.</span>
-                            </div>
-                        )}
-                        {asking === file.file && (
-                            <div className="set_line set_line--note set_line--danger">
-                                <span className="set_text">{file.warning}</span>
-                                <button className="set_btn set_btn--plain" onClick={() => setAsking(undefined)}>
-                                    Cancel
-                                </button>
-                                <button className="set_btn set_btn--danger" onClick={() => clear(file.file)}>
-                                    {file.verb}
-                                </button>
-                            </div>
-                        )}
-                    </div>
-                ))}
-            </div>
+                    ))}
+                </div>
+            </Section>
             <p className="set_hint">They are in {storage.folder}.</p>
         </>
     );

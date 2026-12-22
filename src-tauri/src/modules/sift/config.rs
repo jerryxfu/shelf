@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use super::MODULE;
-use crate::settings::{self, Loaded, Settings};
+use crate::settings::{self, Settings};
 
 /// What the settings file holds for Sift. An empty text means "not set".
 ///
@@ -121,7 +121,7 @@ pub struct Source {
 ///
 /// The first time, there is no `since` yet. `now` becomes it, and it is saved in the settings file in `data`.
 pub fn load(settings: &Settings, data: &Path, now: SystemTime) -> Result<(Config, SystemTime), String> {
-    let mut config = read(settings)?;
+    let mut config: Config = settings.own_or_why(MODULE.id)?;
 
     if config.since.is_empty() {
         config.since = text(now);
@@ -138,27 +138,6 @@ pub fn load(settings: &Settings, data: &Path, now: SystemTime) -> Result<(Config
         )
     })?;
     Ok((config, since))
-}
-
-/// The settings file in `data`, read now. No file yet is a file with nothing set. The error says in one line why the
-/// file could not be read.
-pub fn settings_in(data: &Path) -> Result<Settings, String> {
-    match settings::load(data) {
-        Loaded::Found(settings) => Ok(settings),
-        Loaded::Missing => Ok(Settings::default()),
-        Loaded::Unreadable(problem) => Err(format!("{} could not be read: {problem}.", settings::FILE)),
-    }
-}
-
-/// Sift's part of the settings, as the file has it. The error says in one line what is wrong with it.
-pub fn read(settings: &Settings) -> Result<Config, String> {
-    settings.own(MODULE.id).map_err(|problem| {
-        format!(
-            "The \"{}\" part of {} could not be read: {problem}.",
-            MODULE.id,
-            settings::FILE
-        )
-    })
 }
 
 impl Entry {
@@ -241,7 +220,7 @@ mod tests {
     }
 
     fn settings_in(scratch: &Scratch) -> Settings {
-        super::settings_in(scratch.dir()).unwrap()
+        settings::read(scratch.dir()).unwrap()
     }
 
     #[test]

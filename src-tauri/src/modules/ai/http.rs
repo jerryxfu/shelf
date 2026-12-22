@@ -1,12 +1,12 @@
 //! A very small HTTP client: one request, one answer, over plain `http://`.
 //!
-//! The model server runs on this machine and speaks plain HTTP, so Rust's standard library is enough and no library
-//! is added. There is no `https://` here, on purpose: what Shelf asks a model stays on the machine.
+//! The model server is meant to run on this machine and speaks plain HTTP, so Rust's standard library is enough and
+//! no library is added. One on another machine works too, and the AI page then says that files are sent there.
 
 use std::{
     fmt,
     io::{self, Read, Write},
-    net::{TcpStream, ToSocketAddrs},
+    net::{IpAddr, TcpStream, ToSocketAddrs},
     time::Duration,
 };
 
@@ -73,6 +73,17 @@ fn address(server: &str) -> Result<Address, Error> {
         port,
         base: base.to_owned(),
     })
+}
+
+/// Whether `server` is on another machine: what is asked there leaves this one. An address that cannot be called is
+/// not, as nothing is sent. This machine's own name on the network counts as another machine.
+pub fn is_elsewhere(server: &str) -> bool {
+    let Ok(at) = address(server) else {
+        return false;
+    };
+    let host = at.host.trim_matches(['[', ']']);
+    let here = host.eq_ignore_ascii_case("localhost") || host.parse().is_ok_and(|ip: IpAddr| ip.is_loopback());
+    !here
 }
 
 /// Sends one request to `server` and gives the body of the answer. With a `body` it is a POST of JSON, without one a
@@ -260,6 +271,26 @@ pub mod tests {
             send(&server, "/v1/models", None, WAIT),
             Err(Error::Refused(404, "not here.".to_owned()))
         );
+    }
+
+    #[test]
+    fn a_server_on_another_machine_is_told_from_one_here() {
+        for here in [
+            "http://localhost:1234",
+            "http://LOCALHOST",
+            "http://127.0.0.1:80/v1",
+            "http://[::1]:1234",
+        ] {
+            assert!(!is_elsewhere(here), "{here}");
+        }
+        for elsewhere in [
+            "http://192.168.1.20:1234",
+            "http://localhost.example.com",
+            "http://127.0.0.1.example.com",
+        ] {
+            assert!(is_elsewhere(elsewhere), "{elsewhere}");
+        }
+        assert!(!is_elsewhere("https://example.com"));
     }
 
     #[test]

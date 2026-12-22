@@ -1,7 +1,7 @@
 # The shelf: design notes
 
-What was drawn for Decks: rows kept on the shelf, and groups of them. The interface says "group". The decisions themselves are in the
-[main README](../../README.md), under "Ideas for later".
+What was drawn for Decks: rows kept on the shelf, and groups of them. The interface says "group". What was built is in the
+[main README](../../README.md), under "Shelf and Expedite".
 
 ## The design rounds
 

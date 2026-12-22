@@ -334,7 +334,7 @@ export default function ShelfView({active, words, noMatch, onCount, onFound, onR
             )}
 
             {removed && (
-                <p className="shelf_say">
+                <Say onClose={() => setRemoved(undefined)}>
                     <span>Removed {removed.name}.</span>
                     <button className="shelf_word" onClick={() => {
                         change(restoreGroup(removed.id));
@@ -342,31 +342,10 @@ export default function ShelfView({active, words, noMatch, onCount, onFound, onR
                     }}>
                         Undo
                     </button>
-                    <button className="panel_button" onClick={() => setRemoved(undefined)} aria-label="Close"
-                            title="Close">
-                        <X size={ICON} aria-hidden/>
-                    </button>
-                </p>
+                </Say>
             )}
-            {trouble && (
-                <p className="shelf_say shelf_say--warn">
-                    <span>{trouble}</span>
-                    <button className="panel_button" onClick={() => setTrouble(undefined)} aria-label="Close"
-                            title="Close">
-                        <X size={ICON} aria-hidden/>
-                    </button>
-                </p>
-            )}
-
-            {note && (
-                <p className="shelf_say">
-                    <span>{note}</span>
-                    <button className="panel_button" onClick={() => setNote(undefined)} aria-label="Close"
-                            title="Close">
-                        <X size={ICON} aria-hidden/>
-                    </button>
-                </p>
-            )}
+            {trouble && <Say warn onClose={() => setTrouble(undefined)}><span>{trouble}</span></Say>}
+            {note && <Say onClose={() => setNote(undefined)}><span>{note}</span></Say>}
 
             {/* Only while PowerPoint, Word or Excel is the app in front. The app is asked at the click. */}
             {front && (
@@ -381,5 +360,24 @@ export default function ShelfView({active, words, noMatch, onCount, onFound, onR
 
             {menu && entries && <Menu anchor={menu.anchor} entries={entries} onClose={closeMenu}/>}
         </section>
+    );
+}
+
+type SayProps = {
+    /** Whether something did not work: the line is then orange. */
+    warn?: boolean;
+    children: ReactNode;
+    onClose(): void;
+};
+
+/** One line at the bottom of the shelf, with an X that closes it. */
+function Say({warn, children, onClose}: SayProps) {
+    return (
+        <p className={warn ? "shelf_say shelf_say--warn" : "shelf_say"}>
+            {children}
+            <button className="panel_button" onClick={onClose} aria-label="Close" title="Close">
+                <X size={ICON} aria-hidden/>
+            </button>
+        </p>
     );
 }

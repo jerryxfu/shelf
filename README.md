@@ -2,9 +2,9 @@
 
 A desktop assistant for macOS and Windows, built from modules. It runs in the background, keeps files
 where they belong, and gives you a place to hold files before you do something with them. A local AI
-model is one of its modules, so nothing you sort ever leaves the machine.
+model is one of its modules, so unless you say otherwise nothing you sort leaves the machine.
 
-> **Status (1 Dec 2026): on stand-by, and it works on macOS.** A tray icon, a floating panel
+> **Status: it works on macOS.** A tray icon, a floating panel
 > with two tabs (Shelf and Sift), and a settings window. Sift lists the downloads and moves each
 > into a folder with one click, with Undo. It notices a file the moment it arrives: the menu bar
 > icon gets a dot, and a notification offers to move it when it has a guess. The guess comes from
@@ -27,7 +27,8 @@ model is one of its modules, so nothing you sort ever leaves the machine.
    in one click.
 3. **It adapts.** It reads the folders that exist today and learns from corrections.
 4. **It is a platform.** A small core plus modules. New abilities are new modules.
-5. **It stays local.** File contents go only to a model running on this machine.
+5. **It stays local.** File contents go only to a model running on this machine, unless you name a
+   server on another one.
 6. **It runs on macOS and Windows.**
 7. **It is lightweight.** Small installer, low memory when idle, nothing running that is not needed.
 8. **Friends can use it.** It works with no AI and no setup. Each module can be switched on or off,
@@ -289,13 +290,14 @@ Its two mock-ups are in [docs/settings](docs/settings/README.md).
   - **How long a hidden file stays hidden:** 1 month, 3 months, 6 months or never.
 - **AI:**
   - **The server's address,** `http://localhost:1234` unless another is typed. Under it, in
-    green or in orange, whether it answers. Only plain `http://`: nothing leaves the machine.
+    green or in orange, whether it answers. Only plain `http://`. When the address is
+    another computer, a second line says in orange that the text of files is sent there, not encrypted.
   - **The model,** from the list the server gives. "Automatic" is the model that is loaded, or
     else the first on the list.
   - **A switch for Sift,** and a "Try" button that asks about a made-up file and says the
     answer and the time it took.
   - **How often the model was right,** under the switch: "The model was right 12 times out of
-    15." Counted from the action log, so it starts again when the log is cleared.
+    15. When sure: 9 out of 9." Counted from the action log, so it starts again when the log is cleared.
   - **No server is not a problem to look at:** the page says it, and there is no orange dot.
 - **Storage:** each of Shelf's own files with its size. The action log and the list of files put
   aside have a Clear button, which first says in red what clearing does. The settings have a
@@ -383,85 +385,13 @@ The settings file, for the day it has to be read or fixed by hand:
 
 ### Ideas for later
 
-- **Decks** (Jerry, 4 Dec 2026): keep the files you would otherwise leave open, and open them again from
-  Shelf. The case: three PowerPoints for a class, not needed now, kept open only because finding them
-  again is slow. It is drawn: [docs/shelf](docs/shelf/README.md). Built, and tried by hand on
-  macOS: the rows are kept, a click opens a file, a row has its picture, a row whose file is gone
-  stays, the groups, the drop on a group, and the button, with PowerPoint, Word and Excel and files in
-  both kinds of OneDrive.
-  - **Decided: the shelf grows up, with no new module.**
-    - The interface says "group", not "deck": a PowerPoint file is also called a deck. Decks
-      stays the name of the idea.
-    - Every row is kept when Shelf quits.
-    - Rows can sit under a name, in the Shelf tab: that is a group. Rows with no group are the plain
-      shelf, at the top. Files always land there.
-    - "Keep these 3 as a group…", under the rows with no group, gives them a name. The new group
-      goes first.
-    - A group is a card that folds, with "Open all" and a menu: Rename, and Remove the group. Remove
-      takes its rows off the shelf, with Undo. The files stay where they are.
-    - The number next to "Shelf" counts only the rows with no group.
-    - A file dropped on a group's card lands in that group. Dropped anywhere else, it lands with
-      no group. With groups and no row outside them, a slim strip at the top says "Drop files here
-      (ungrouped)". While a file is held over a list that is scrolled down, the same strip is
-      pinned at the top, one row high.
-  - **Decided: a row.**
-    - A click opens the file. A drag takes a copy out, as now.
-    - It is drawn as a file is in Sift: its picture as Finder shows it, its name, and under it
-      its kind and size. 43 high.
-    - It has a menu (Open, Show in Finder, the groups to move it to) and, at its right end, the
-      X that takes it off.
-    - A row whose file is gone stays, and says "Could not find" in orange.
-  - **Decided: the shelf holds files only,** never links.
-  - **How a file gets there.** Tried by hand, with the shelf as it is:
-    - **A drop from Finder** works.
-    - **The small icon in a window's title bar** drops on the shelf from Preview, for a file on
-      the Mac and for one in OneDrive. From PowerPoint and Word, only for a file on the Mac. For
-      one in OneDrive the icon shows and dims under a click, but cannot be dragged at all.
-    - **Asking PowerPoint which files are open works,** with one line of AppleScript and no new
-      library. macOS asks once, per app, whether to allow it. For a file in OneDrive the answer
-      is a web address, not a path. Its end is the path inside the OneDrive folder on the Mac:
-      - Personal: `https://d.docs.live.net/<account>/<path>`.
-      - School or work: `https://<school>-my.sharepoint.com/personal/<user>/Documents/<path>`.
-    - **Decided: one button adds every file open in the Office app in front,** and says so: "Add
-      all open in PowerPoint". It shows only when such an app is in front. A file that is on the
-      shelf already is not added twice. Shelf asks the app only at the click. A count on the
-      button was dropped: it needs the answer before the click, each time the panel opens.
-    - Shelf looks for the path in each OneDrive folder on the Mac. If the file is not there, it
-      says "Could not find" with the file's name, and adds nothing. If macOS said no: "Shelf
-      does not have permission to ask PowerPoint."
-  - **Still open:**
-    - **A file that was moved or renamed since.** macOS can follow one. Windows cannot.
-    - **Windows.** Not looked at.
-    - **Not drawn:** the drop onto a group, and changing the order of rows and groups. The order
-      is not planned.
-    - **A fault seen on the way:** after a drag from PowerPoint's title bar, with the panel over
-      the slide, the pointer leaving the panel selects as if the button were still held. Not
-      looked into.
-- **A search in the panel** (Jerry, 8 Dec 2026). Built, and tried by hand on macOS. The drawing:
-  [round2.html](docs/shelf/design-rounds/round2.html).
-  - A bar under the tabs, the panel's full width, on both tabs. One search for both: it stays when
-    the tab changes.
-  - A click anywhere in the panel gives it the keyboard. From then on, typing goes into the bar,
-    clicked or not. Escape, or the X in the bar, empties it.
-  - Only file names are searched. Case and accents do not count.
-  - Several words: a file must have all of them, in any order. Each word has a colour of its own,
-    and the part of a name that matches is marked in it.
-  - What does not match is hidden. A group shows only its matching rows, as "1 of 3", and unfolds
-    while the search lasts. "Keep these as a group…" and "Open all" are hidden then.
-  - The number next to each tab is then its number of matches.
-  - The bar has no ring while the panel merely has the keyboard. With the caret in it, a thin
-    grey one, never the accent.
-  - Left out: filters, and a second bar.
-  - To check when built: on Windows the panel never takes the keyboard today.
-- **A search in the settings window** (Jerry, 8 Dec 2026), so that both windows behave alike. Built,
-  and tried by hand on macOS. The drawing: [round3.html](docs/settings/design-rounds/round3.html).
-  - A bar at the top of the sidebar, with the panel's matching, colours and grey ring.
-  - Searched: a line's words, the title of its section, and on the Sift page the folders' names
-    and keywords.
-  - A line with no match is dimmed and keeps its place. Only a line that matches has marks.
-  - In the sidebar a page says how many of its lines match, as "(2)". One with none is dimmed.
-  - The window goes to the first page with a match when the page that shows has none.
-  - Letters only go into the bar when the caret is in it: the pages have fields of their own.
+- **For the shelf.** Groups and "Add all open in" are built, and described above. Files only, never links. Still
+  open:
+  - **A file that was moved or renamed since.** macOS can follow one. Windows cannot.
+  - **The small icon in a window's title bar** drops a file on the shelf from Preview. From PowerPoint and Word,
+    only a file on the Mac: one in OneDrive cannot be dragged. The button is for those.
+  - **A fault seen on the way:** after a drag from PowerPoint's title bar, with the panel over the slide, the
+    pointer leaving the panel selects as if the button were still held. Not looked into.
 - **Better guesses for Sift, with no bigger model** (Jerry, 8 Dec 2026). Three ideas, nothing built or
   tested. The reason: too many files get no guess.
   - **1. Learned keywords.** A click on a folder is a free label. Sift suggests a keyword for that
@@ -608,7 +538,7 @@ Tested on a MacBook Pro M5 Pro with 64 GB, in LM Studio:
 
 ## Parked
 
-Left for later on 1 Dec 2026, when the project went on stand-by. Nothing in the code is half built.
+Left for later. Nothing in the code is half built.
 
 - **More guesses.** From using it (Jerry, 6 Dec 2026): too many files get no guess, which is not
   satisfying. A run of files that start with `Math_` got none. Seen that day: the list had no folder for
@@ -620,8 +550,6 @@ Left for later on 1 Dec 2026, when the project went on stand-by. Nothing in the 
   try: [docs/windows-checklist.md](docs/windows-checklist.md). After that, the notification there,
   and the text of a PDF and of a Word file.
 - **Sift on Desktop screenshots.** Today it watches one folder: Downloads, unless another is set.
-- **Tell a sure guess from one that is not, in the count.** The log does not say which it was.
-  Worth having before auto-move is on by default.
 - **Ask again when the model or the server changes.** Today only a change of the folders or of
   their keywords asks again.
 - **A new folder to move into shows at once.** Today it shows at the next look.
@@ -635,8 +563,6 @@ Left for later on 1 Dec 2026, when the project went on stand-by. Nothing in the 
 
 None of these stops Shelf from working as it is.
 
-- **Should auto-move be on by default?** Today it is a switch, off. The action log keeps what
-  the model said next to what was chosen, and the AI page counts its hits and misses from it.
 - **How Expedite is included:** bundle the CLI, or write the upload again in Rust.
 - **A Trash button on each Sift card.** Wanted, and left for later. The card has room for it,
   next to Show in Finder. It would turn the rule "never deletes" into "never deletes for good",

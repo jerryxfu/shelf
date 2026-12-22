@@ -35,6 +35,8 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
+use crate::whole;
+
 pub const FILE: &str = "shelf.json";
 
 /// The name a list that cannot be read is kept under, so that the next save does not write over it.
@@ -427,17 +429,7 @@ impl Shelf {
                 })
                 .collect(),
         };
-        let mut text = serde_json::to_string_pretty(&kept)?;
-        text.push('\n');
-
-        if let Some(dir) = self.file.parent() {
-            fs::create_dir_all(dir)?;
-        }
-        // Written under another name first, then renamed, as the settings are: the file is always whole, even if
-        // Shelf stops halfway through writing.
-        let unfinished = self.file.with_extension("json.tmp");
-        fs::write(&unfinished, text)?;
-        fs::rename(unfinished, &self.file)
+        whole::write(&self.file, &kept)
     }
 }
 

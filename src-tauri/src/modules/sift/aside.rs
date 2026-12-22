@@ -25,6 +25,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use super::waiting::Waiting;
+use crate::whole;
 
 pub const FILE: &str = "sift-aside.json";
 
@@ -164,12 +165,7 @@ impl Aside {
     }
 
     fn save(&self) -> io::Result<()> {
-        let mut text = serde_json::to_string_pretty(&self.entries)?;
-        text.push('\n');
-        if let Some(dir) = self.file.parent() {
-            fs::create_dir_all(dir)?;
-        }
-        fs::write(&self.file, text)
+        whole::write(&self.file, &self.entries)
     }
 }
 

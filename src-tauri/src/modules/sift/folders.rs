@@ -9,6 +9,7 @@ use std::{
 };
 
 use super::{config::Source, order};
+use crate::names::own_name;
 
 /// One folder a file can be filed into. `Hash` lets a whole list of them be told from another by one number.
 #[derive(Debug, Clone, PartialEq, Hash)]
@@ -85,8 +86,7 @@ fn name_of(source: &Source) -> String {
     if !source.name.is_empty() {
         return source.name.clone();
     }
-    let own = source.path.file_name().unwrap_or(source.path.as_os_str());
-    own.to_string_lossy().into_owned()
+    own_name(&source.path)
 }
 
 /// The names of the folders in `dir`, in alphabetical order whatever their case and accents. Files and hidden

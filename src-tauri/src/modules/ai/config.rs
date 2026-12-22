@@ -8,14 +8,14 @@
 //! }
 //! ```
 //!
-//! All three are set on the AI page of the settings window (`setup.rs`), or by hand.
+//! All three are set on the AI page of the settings window (`commands.rs`), or by hand.
 
-use std::{io, path::Path};
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
 use super::MODULE;
-use crate::settings::{self, Loaded, Settings};
+use crate::settings;
 
 /// Where LM Studio's server listens unless told otherwise.
 pub const DEFAULT_SERVER: &str = "http://localhost:1234";
@@ -48,44 +48,22 @@ impl Default for Config {
 /// The module's part of the settings file in `data`, read now. No file yet is a file with nothing set. The error
 /// says in one line why it could not be read.
 pub fn load(data: &Path) -> Result<Config, String> {
-    let settings = match settings::load(data) {
-        Loaded::Found(settings) => settings,
-        Loaded::Missing => Settings::default(),
-        Loaded::Unreadable(problem) => return Err(format!("{} could not be read: {problem}.", settings::FILE)),
-    };
-    read(&settings)
-}
-
-fn read(settings: &Settings) -> Result<Config, String> {
-    settings.own(MODULE.id).map_err(|problem| {
-        format!(
-            "The \"{}\" part of {} could not be read: {problem}.",
-            MODULE.id,
-            settings::FILE
-        )
-    })
+    settings::read(data)?.own_or_why(MODULE.id)
 }
 
 /// Changes the module's part of the settings file. The file is read again first, so that what was changed elsewhere
 /// since is kept. Refuses when the file, or this part of it, cannot be read: writing over it would wipe it.
 pub fn change(data: &Path, edit: impl FnOnce(&mut Config)) -> Result<(), String> {
-    // `settings::update` only knows system errors, so ours travels inside one. It reads the same either way.
-    let said = |problem: String| io::Error::new(io::ErrorKind::InvalidData, problem);
-    settings::update(data, |settings| {
-        let mut config = read(settings).map_err(said)?;
-        edit(&mut config);
-        settings.set_own(MODULE.id, &config)
-    })
-    .map_err(|error| match error.kind() {
-        io::ErrorKind::InvalidData => error.to_string(),
-        _ => format!("Shelf could not write {}: {error}", settings::FILE),
+    settings::change_own(data, MODULE.id, |config| {
+        edit(config);
+        Ok(())
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scratch::Scratch;
+    use crate::{scratch::Scratch, settings::Loaded};
 
     #[test]
     fn with_nothing_set_the_server_is_lm_studio_s_and_a_change_keeps_the_rest_of_the_file() {

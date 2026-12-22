@@ -75,20 +75,29 @@ export default function AiSettings({looks}: Props) {
     // A model the settings name that the server does not list still shows, so that the list says what is set.
     const models = setup.model && !setup.models.includes(setup.model) ? [setup.model, ...setup.models] : setup.models;
     const count = setup.models.length;
+    const here = isMac ? "Mac" : "computer";
 
     return (
         <>
             <Title>AI</Title>
             <p className="set_hint">
-                A model that runs on this {isMac ? "Mac" : "computer"}, in an app such as LM Studio. Nothing leaves it.
+                {setup.elsewhere
+                    ? "A model that runs in an app such as LM Studio."
+                    : `A model that runs on this ${here}, in an app such as LM Studio. Nothing leaves it.`}
             </p>
             {note && <p className="set_note">{note}</p>}
 
             <Section title="Model">
                 <div className="set_card">
-                    <Line name="Server" about={setup.trouble === null
-                        ? {text: `Answers. ${count} model${count === 1 ? "" : "s"}.`, tone: "good"}
-                        : {text: setup.trouble, tone: "warn"}}>
+                    <Line name="Server" about={[
+                        setup.trouble === null
+                            ? {text: `Answers. ${count} model${count === 1 ? "" : "s"}.`, tone: "good"}
+                            : {text: setup.trouble, tone: "warn"},
+                        setup.elsewhere && {
+                            text: `Not on this ${here}. The text of your files is sent there, not encrypted.`,
+                            tone: "warn",
+                        },
+                    ]}>
                         <input className="set_field" aria-label="Server" spellCheck={false} autoCapitalize="off"
                                autoCorrect="off" value={typed ?? setup.server}
                                onChange={(event) => setTyped(event.target.value)} onBlur={keepServer}

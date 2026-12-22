@@ -23,6 +23,8 @@ pub struct Page {
     problem: Option<String>,
     /// The model server's address.
     server: String,
+    /// Whether that address is another machine: the text of files then leaves this one.
+    elsewhere: bool,
     /// The model to ask. Empty: the one that is loaded, or else the first of `models`.
     model: String,
     /// Whether Sift asks the model.
@@ -51,6 +53,7 @@ pub fn ai_settings(app: AppHandle) -> Page {
     };
     Page {
         problem: None,
+        elsewhere: http::is_elsewhere(&server),
         server,
         model,
         sift,

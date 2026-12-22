@@ -11,6 +11,8 @@ export type AiSetup = {
     problem: string | null;
     /** The model server's address, as "http://localhost:1234". */
     server: string;
+    /** Whether that address is another computer: the text of files is then sent there. */
+    elsewhere: boolean;
     /** The model to ask, by its name on the server. Empty: the one that is loaded, or else the first of `models`. */
     model: string;
     /** Whether Sift asks the model for a folder when a file's name gives none. */

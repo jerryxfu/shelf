@@ -39,6 +39,7 @@ use super::{
 use crate::{
     log::{self, ActionLog},
     modules::ai::Model,
+    names::own_name,
 };
 
 /// How long Sift waits before it asks again about a file the model gave no answer for.
@@ -497,19 +498,20 @@ impl Sift {
         let folders = self.folders().map_err(|stuck| stuck.message)?;
         let offered = order::choices(&folders, name);
         let Some(choice) = offered.into_iter().find(|offered| offered.path == folder) else {
-            let gone = folder.file_name().unwrap_or(folder.as_os_str()).to_string_lossy();
-            return Err(format!("{gone} is not in the list of folders.").into());
+            return Err(format!("{} is not in the list of folders.", own_name(folder)).into());
         };
 
         let arrived = waiting::arrived_at(&file);
         // What a model said about this file goes in the log with the move, whichever folder was chosen.
         let guessed = self.guessed(&(name.to_owned(), milliseconds(arrived)), mark_of(&folders));
-        let said = guessed.map(|guessed| filing::Said {
-            folder: &guessed.path,
-            reason: &guessed.reason,
+        let reason = filing::reason(by, &choice.path, guessed);
+        let guess = guessed.map(|guessed| log::Guess {
+            folder: guessed.path.clone(),
+            sure: guessed.sure,
+            by_itself: by == By::Sift,
         });
-        let reason = filing::reason(by, &choice.path, said.as_ref());
-        let action = filing::file_into(log, &file, &choice.path, keep_both, &reason).map_err(|error| Refused {
+        let moved = filing::file_into(log, &file, &choice.path, keep_both, &reason, guess.as_ref());
+        let action = moved.map_err(|error| Refused {
             message: why_not_filed(&error, &choice.name),
             in_the_way: matches!(error, log::Error::InTheWay(_)),
         })?;
@@ -1130,6 +1132,8 @@ mod tests {
             desk.log.actions().unwrap()[0].reason,
             "You chose English. The model said Physique: kinematics is a physics topic"
         );
+        let kept = desk.log.actions().unwrap()[0].guess.clone().unwrap();
+        assert!(kept.folder.ends_with("Physique") && !kept.by_itself);
         // Put back, the file still has its answer.
         sift.undo(&mut desk.log, filed.action).unwrap();
         assert!(row(&mut sift, "devoir 4.docx").choices[0].model.is_some());

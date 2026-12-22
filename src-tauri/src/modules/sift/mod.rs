@@ -46,6 +46,7 @@ use super::{Module, System, ai};
 use crate::{
     DataDir,
     log::ActionLog,
+    names::own_name,
     notify::{self, Button, Click, Notice},
     panel,
     settings::{self, Settings},
@@ -270,7 +271,7 @@ fn tell(app: &AppHandle, rows: &[&Row]) {
     };
     let (notifies, by_itself, watched) = {
         let sift = sift.lock().unwrap();
-        (sift.notifies(), sift.moves_by_itself(), setup::last(sift.watched()))
+        (sift.notifies(), sift.moves_by_itself(), own_name(sift.watched()))
     };
     if !notifies || panel::is_open(app) {
         return;
@@ -340,23 +341,7 @@ fn move_by_itself(app: &AppHandle, guesses: Vec<Guess>) {
     }
     let (title, body) = announce::moved_words(&moved);
     if let ([guess], [action]) = (moved.as_slice(), actions.as_slice()) {
-        let notice = Notice {
-            id: moved_id(*action),
-            title,
-            body,
-            button: Some(Button {
-                action: UNDO,
-                title: "Undo".to_owned(),
-            }),
-        };
-        notify::post(&notice);
-        (told.lock().unwrap()).posted(
-            notice.id,
-            About::Moved {
-                action: *action,
-                file: guess.file.clone(),
-            },
-        );
+        say_moved(&told, *action, guess.file.clone(), title, body);
     } else {
         // No button: a click opens the panel on Sift, where each file has its line with Undo.
         notify::post(&Notice {
@@ -389,24 +374,9 @@ fn clicked(app: &AppHandle, id: &str, click: &Click) {
                 (sift.lock().unwrap()).file_unseen(&mut log.lock().unwrap(), &guess.file, &guess.path, By::Person);
             filed
                 .map(|action| {
-                    let notice = Notice {
-                        id: moved_id(action),
-                        title: format!("Moved to {}", guess.folder),
-                        body: guess.file.clone(),
-                        button: Some(Button {
-                            action: UNDO,
-                            title: "Undo".to_owned(),
-                        }),
-                    };
                     notify::remove(&[id.to_owned()]);
-                    notify::post(&notice);
-                    (told.lock().unwrap()).posted(
-                        notice.id,
-                        About::Moved {
-                            action,
-                            file: guess.file.clone(),
-                        },
-                    );
+                    let title = format!("Moved to {}", guess.folder);
+                    say_moved(&told, action, guess.file.clone(), title, guess.file.clone());
                 })
                 .map_err(|why| (guess.file, why))
         }
@@ -438,6 +408,21 @@ fn clicked(app: &AppHandle, id: &str, click: &Click) {
             button: None,
         }),
     }
+}
+
+/// Posts the notification that says one file was moved, with its Undo button.
+fn say_moved(told: &ToldState, action: u64, file: String, title: String, body: String) {
+    let notice = Notice {
+        id: moved_id(action),
+        title,
+        body,
+        button: Some(Button {
+            action: UNDO,
+            title: "Undo".to_owned(),
+        }),
+    };
+    notify::post(&notice);
+    (told.lock().unwrap()).posted(notice.id, About::Moved { action, file });
 }
 
 /// The name of the notification that says a file was moved.
@@ -507,7 +492,7 @@ pub fn reload(app: &AppHandle) -> bool {
     };
     let data = &app.state::<DataDir>().0;
     let now = SystemTime::now();
-    let loaded = config::settings_in(data).and_then(|settings| config::load(&settings, data, now));
+    let loaded = settings::read(data).and_then(|settings| config::load(&settings, data, now));
     let (places, problem) = places(app, loaded, now);
     let changed = state.lock().unwrap().set(places, problem);
     watch(app);
@@ -628,7 +613,7 @@ mod tests {
 
         // The person clicks the first one.
         let folder = choices[0].path.clone();
-        let action = filing::file_into(&mut log, &file.path, &folder, false, "You chose Physique").unwrap();
+        let action = filing::file_into(&mut log, &file.path, &folder, false, "You chose Physique", None).unwrap();
         assert_eq!(action.module, "sift");
         assert_eq!(
             fs::read_to_string(folder.join("Physique - labo 3.pdf")).unwrap(),

@@ -21,7 +21,7 @@ use super::{
     config::{self, Config, Entry, Source},
     folders, order,
 };
-use crate::settings;
+use crate::{names::own_name, settings};
 
 /// Where things are on this machine.
 pub struct Where<'a> {
@@ -116,7 +116,7 @@ pub struct Watched {
 
 /// Reads the settings file and the folders it names, now.
 pub fn read(at: &Where) -> Page {
-    let config = match config::settings_in(at.data).and_then(|settings| config::read(&settings)) {
+    let config = match settings::read(at.data).and_then(|settings| settings.own_or_why::<Config>(MODULE.id)) {
         Ok(config) => config,
         Err(problem) => {
             return Page {
@@ -154,7 +154,7 @@ pub fn read(at: &Where) -> Page {
             inside: entry.inside,
             name: entry.name.trim().to_owned(),
             keywords: entry.keywords.clone(),
-            own_name: last(&source.path),
+            own_name: own_name(&source.path),
             problem: offered.problems[line].as_ref().map(why_not),
             ..Card::default()
         };
@@ -162,7 +162,7 @@ pub fn read(at: &Where) -> Page {
             let inside = (offered.folders.iter()).filter(|folder| folder.path.parent() == Some(source.path.as_path()));
             card.found = inside
                 .map(|folder| Found {
-                    name: last(&folder.path),
+                    name: own_name(&folder.path),
                     keywords: folder.keywords.clone(),
                     label: folder.name.clone(),
                 })
@@ -177,7 +177,7 @@ pub fn read(at: &Where) -> Page {
         cards,
         watched: Watched {
             path: config::written(&watched, at.home),
-            name: last(&watched),
+            name: own_name(&watched),
             chosen: !config.watched_folder.trim().is_empty(),
             problem: (!watched.is_dir()).then(|| "Could not find the folder.".to_owned()),
         },
@@ -203,9 +203,9 @@ pub fn add(at: &Where, folders: &[PathBuf]) -> Result<(), String> {
     change(at, |config| {
         for folder in folders {
             if !folder.is_dir() {
-                refused = Some(format!("{} is not a folder.", last(folder)));
+                refused = Some(format!("{} is not a folder.", own_name(folder)));
             } else if (config.folders.iter()).any(|entry| config::expand(entry.path.trim(), at.home) == *folder) {
-                refused = Some(format!("{} is already on the list.", last(folder)));
+                refused = Some(format!("{} is already on the list.", own_name(folder)));
             } else {
                 config.folders.push(Entry {
                     path: config::written(folder, at.home),
@@ -222,7 +222,7 @@ pub fn add(at: &Where, folders: &[PathBuf]) -> Result<(), String> {
 pub fn set_watched(at: &Where, folder: Option<&Path>) -> Result<(), String> {
     change(at, |config| {
         config.watched_folder = match folder {
-            Some(folder) if !folder.is_dir() => return Err(format!("{} is not a folder.", last(folder))),
+            Some(folder) if !folder.is_dir() => return Err(format!("{} is not a folder.", own_name(folder))),
             // Downloads is not written down: it stays right if the system's folder ever moves.
             Some(folder) if folder != at.downloads => config::written(folder, at.home),
             _ => String::new(),
@@ -258,17 +258,7 @@ pub fn set_auto_move(at: &Where, on: bool) -> Result<(), String> {
 /// Changes Sift's part of the settings file. The file is read again first, so that what was changed elsewhere since
 /// is kept. Refuses when the file, or Sift's part of it, cannot be read: writing over it would wipe it.
 fn change(at: &Where, edit: impl FnOnce(&mut Config) -> Result<(), String>) -> Result<(), String> {
-    // `settings::update` only knows system errors, so ours travels inside one. It reads the same either way.
-    let said = |problem: String| io::Error::new(io::ErrorKind::InvalidData, problem);
-    settings::update(at.data, |settings| {
-        let mut config = config::read(settings).map_err(said)?;
-        edit(&mut config).map_err(said)?;
-        settings.set_own(MODULE.id, &config)
-    })
-    .map_err(|error| match error.kind() {
-        io::ErrorKind::InvalidData => error.to_string(),
-        _ => format!("Shelf could not write {}: {error}", settings::FILE),
-    })
+    settings::change_own(at.data, MODULE.id, edit)
 }
 
 /// The cards as lines of the settings file. `before` is the list the file has now.
@@ -328,12 +318,6 @@ fn tidy(keywords: &[String]) -> Vec<String> {
         }
     }
     kept
-}
-
-/// The end of a path: the folder's own name.
-pub(super) fn last(path: &Path) -> String {
-    let name = path.file_name().unwrap_or(path.as_os_str());
-    name.to_string_lossy().into_owned()
 }
 
 /// Why a line of the list cannot be used, for its card.
@@ -407,7 +391,7 @@ mod tests {
     }
 
     fn saved(desk: &Desk) -> Config {
-        config::read(&config::settings_in(&desk.data).unwrap()).unwrap()
+        settings::read(&desk.data).unwrap().own_or_why(MODULE.id).unwrap()
     }
 
     const SCHOOL: &str = "{ \"path\": \"~/School/Autumn\", \"inside\": true }";

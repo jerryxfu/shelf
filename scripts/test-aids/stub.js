@@ -97,7 +97,8 @@
     },
   };
   const down = q.get("down") === "1";
-  const ai = {problem: null, server: "http://localhost:1234", model: q.get("model") ?? "", sift: true,
+  const away = q.get("away") === "1";
+  const ai = {problem: null, server: away ? "http://192.168.1.20:1234" : "http://localhost:1234", elsewhere: away, model: q.get("model") ?? "", sift: true,
     models: down ? [] : ["gemma-4-e4b-it-mlx", "qwen3.6-35b-a3b-mlx"], trouble: down ? "No answer at this address." : null};
   const general = {modules: [
     {id: "shelf", name: "Shelf", about: "A place to put your files while you move them around", on: true, running: true},
@@ -125,7 +126,7 @@
     sift_list: () => ({state: "ready", fresh, older, hidden}), sift_in_view: () => null,
     sift_preview: () => { throw "No picture for this file."; },
     ai_settings: () => ai, storage_files: () => storage,
-    sift_model_tally: () => "The model was right 12 times out of 15.",
+    sift_model_tally: () => "The model was right 12 times out of 15. When sure: 9 out of 9.",
     sift_try_model: () => { if (down) throw "No answer at this address."; return "\"devoir 4 - cinématique.docx\": Physique, sure. 1.1 s."; },
   };
   // What the page listens for, so that a script can send it an event as the core would: files held over the panel

@@ -75,16 +75,32 @@ pub fn news(arrived: &[&Row]) -> Option<News> {
     if guesses.len() <= 1 {
         return guesses.pop().map(News::One);
     }
+    Some(News::Several(per_folder(&guesses)))
+}
+
+/// How many of these files go to each folder, most first.
+fn per_folder(guesses: &[Guess]) -> Vec<(String, usize)> {
     let mut folders: Vec<(String, usize)> = Vec::new();
     for guess in guesses {
         match folders.iter_mut().find(|(folder, _)| *folder == guess.folder) {
             Some((_, files)) => *files += 1,
-            None => folders.push((guess.folder, 1)),
+            None => folders.push((guess.folder.clone(), 1)),
         }
     }
     // This sort keeps the order of the folders that have as many files.
     folders.sort_by_key(|(_, files)| std::cmp::Reverse(*files));
-    Some(News::Several(folders))
+    folders
+}
+
+/// The folders in one sentence, each as `say` puts it. Three at most, then "and more".
+fn sentence(folders: &[(String, usize)], say: impl Fn(&str, usize) -> String) -> String {
+    let mut parts: Vec<String> = (folders.iter().take(3))
+        .map(|(folder, files)| say(folder, *files))
+        .collect();
+    if folders.len() > 3 {
+        parts.push("and more".to_owned());
+    }
+    format!("{}.", parts.join(", "))
 }
 
 /// The title and the text of the notification. `watched` is the watched folder's name, such as "Downloads".
@@ -99,17 +115,11 @@ pub fn words(news: &News, watched: &str) -> (String, String) {
         ),
         News::Several(folders) => {
             let files: usize = folders.iter().map(|(_, files)| files).sum();
-            // "2 look like Physique, 1 looks like Chimie." Three folders at most, then "and more".
-            let mut parts: Vec<String> = (folders.iter().take(3))
-                .map(|(folder, files)| format!("{files} {} like {folder}", if *files == 1 { "looks" } else { "look" }))
-                .collect();
-            if folders.len() > 3 {
-                parts.push("and more".to_owned());
-            }
-            (
-                format!("{files} new files in {watched}"),
-                format!("{}.", parts.join(", ")),
-            )
+            // "2 look like Physique, 1 looks like Chimie."
+            let text = sentence(folders, |folder, files| {
+                format!("{files} {} like {folder}", if files == 1 { "looks" } else { "look" })
+            });
+            (format!("{files} new files in {watched}"), text)
         }
     }
 }
@@ -124,21 +134,8 @@ pub fn moved_words(moved: &[Guess]) -> (String, String) {
         };
         return (format!("Moved to {}", only.folder), text);
     }
-    let mut folders: Vec<(&str, usize)> = Vec::new();
-    for guess in moved {
-        match folders.iter_mut().find(|(folder, _)| *folder == guess.folder) {
-            Some((_, files)) => *files += 1,
-            None => folders.push((&guess.folder, 1)),
-        }
-    }
-    folders.sort_by_key(|(_, files)| std::cmp::Reverse(*files));
-    let mut parts: Vec<String> = (folders.iter().take(3))
-        .map(|(folder, files)| format!("{files} to {folder}"))
-        .collect();
-    if folders.len() > 3 {
-        parts.push("and more".to_owned());
-    }
-    (format!("Moved {} files", moved.len()), format!("{}.", parts.join(", ")))
+    let text = sentence(&per_folder(moved), |folder, files| format!("{files} to {folder}"));
+    (format!("Moved {} files", moved.len()), text)
 }
 
 /// A text with its first letter as a capital, to start a sentence.

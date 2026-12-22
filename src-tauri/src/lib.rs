@@ -9,6 +9,7 @@ mod commands;
 mod dev;
 mod log;
 mod modules;
+mod names;
 mod notify;
 mod panel;
 mod preview;
@@ -20,6 +21,7 @@ mod settings_window;
 mod storage;
 mod theme;
 mod tray;
+mod whole;
 
 use std::{
     path::{Path, PathBuf},

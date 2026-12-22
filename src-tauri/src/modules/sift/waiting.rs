@@ -42,7 +42,10 @@ pub fn waiting(dir: &Path) -> io::Result<Vec<Waiting>> {
         let Ok(name) = entry.file_name().into_string() else {
             continue;
         };
-        let metadata = entry.metadata()?;
+        // The file left since the folder was listed, as when a browser renames a download that is done.
+        let Ok(metadata) = entry.metadata() else {
+            continue;
+        };
         // An empty file is nothing to file. It may also be the place a browser keeps for a download in progress.
         if !metadata.is_file() || metadata.len() == 0 || !is_a_finished_file(&name) {
             continue;

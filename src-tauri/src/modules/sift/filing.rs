@@ -2,13 +2,15 @@
 //!
 //! The move itself is the action log's job: it refuses to overwrite, it writes the move down, and it can undo it.
 //!
-//! The reason written with each move says what a model guessed, when one did. `tally` reads those reasons back, to
-//! count how often the model was right.
+//! A model's guess is written down with the move. `tally` counts from the log how often the model was right.
 
 use std::path::Path;
 
-use super::MODULE;
-use crate::log::{Action, ActionLog, Error};
+use super::{MODULE, guess::Guessed};
+use crate::{
+    log::{Action, ActionLog, Error, Guess},
+    names::own_name,
+};
 
 /// How many numbers are tried for a file that is kept next to one of the same name.
 const NUMBERS: u32 = 99;
@@ -22,27 +24,10 @@ pub enum By {
     Sift,
 }
 
-/// What a model said about a file, for the reason written in the log.
-pub struct Said<'a> {
-    /// The folder it guessed.
-    pub folder: &'a Path,
-    pub reason: &'a str,
-}
-
-/// How a reason starts to say what a model guessed: the folder's own name follows, then `: ` and the model's words.
-/// `reason` writes it and `tally` reads it.
-const MODEL_SAID: &str = "The model said ";
-
-/// A folder's own name, as a reason says it: not the name on its button.
-fn own_name(folder: &Path) -> String {
-    let name = folder.file_name().unwrap_or(folder.as_os_str());
-    name.to_string_lossy().into_owned()
-}
-
-/// Why a file was moved into `folder`, as the action log keeps it. With a guess from a model, the log also keeps
-/// what the model said, next to what the person chose: `tally` counts from it how often the model was right.
-pub fn reason(by: By, folder: &Path, model: Option<&Said>) -> String {
-    let said = model.map(|said| format!("{MODEL_SAID}{}: {}", own_name(said.folder), said.reason));
+/// Why a file was moved into `folder`, for the person reading the action log. With a guess from a model, it also
+/// says what the model said, next to what the person chose.
+pub fn reason(by: By, folder: &Path, guessed: Option<&Guessed>) -> String {
+    let said = guessed.map(|guessed| format!("The model said {}: {}", own_name(&guessed.path), guessed.reason));
     let chosen = own_name(folder);
     match (by, said) {
         (By::Person, None) => format!("You chose {chosen}"),
@@ -52,36 +37,20 @@ pub fn reason(by: By, folder: &Path, model: Option<&Said>) -> String {
     }
 }
 
+/// How many guesses were right, out of how many.
+#[derive(Debug, Default, PartialEq)]
+pub struct Count {
+    pub right: u32,
+    pub all: u32,
+}
+
 /// How often a model's guess was the folder a file went to.
 #[derive(Debug, Default, PartialEq)]
 pub struct Tally {
-    pub hits: u32,
-    pub misses: u32,
-}
-
-/// What a line of the log says about a model's guess.
-enum Guess {
-    /// The person chose a folder for a file the model had a guess for: the same folder, or another.
-    Chosen { same: bool },
-    /// Sift moved the file by itself, into the folder the model guessed.
-    ByItself,
-}
-
-/// What this line of the log says about a model's guess. `None` when there was no guess, and for a line that is
-/// not a move of Sift's.
-fn guess_in(action: &Action) -> Option<Guess> {
-    if action.module != MODULE.id || action.undoes.is_some() {
-        return None;
-    }
-    if action.reason.starts_with(MODEL_SAID) {
-        return Some(Guess::ByItself);
-    }
-    // "You chose English. The model said Histoire: ...". The folder chosen is the one the file went into.
-    let chosen = own_name(action.to.parent()?);
-    let said = (action.reason).strip_prefix(&format!("You chose {chosen}. {MODEL_SAID}"))?;
-    Some(Guess::Chosen {
-        same: said.starts_with(&format!("{chosen}: ")),
-    })
+    /// Every guess.
+    pub guesses: Count,
+    /// Of those, the ones the model was sure of.
+    pub sure: Count,
 }
 
 /// Counts the model's hits and misses from the action log, oldest line first.
@@ -91,53 +60,61 @@ fn guess_in(action: &Action) -> Option<Guess> {
 /// - Not counted: a file with no guess, and a move the person made and then took back. What they choose next counts.
 ///
 /// A file counts once: after Sift's own move was put back, the click that then moves the file is not a second miss.
-/// The log does not say whether the model was sure, so a guess it was not sure of counts as any other.
 pub fn tally(actions: &[Action]) -> Tally {
     let undone: Vec<u64> = actions.iter().filter_map(|action| action.undoes).collect();
     // Where the files that Sift moved by itself were put back to. Each is a miss already.
     let mut put_back: Vec<&Path> = Vec::new();
     let mut tally = Tally::default();
     for action in actions {
-        let was_undone = undone.contains(&action.id);
-        let hit = match guess_in(action) {
-            None => continue,
-            Some(Guess::ByItself) => {
-                if was_undone {
-                    put_back.push(&action.from);
-                }
-                !was_undone
-            }
-            Some(Guess::Chosen { same }) => {
-                let counted = put_back.iter().position(|file| *file == action.from);
-                if let Some(counted) = counted {
-                    put_back.remove(counted);
-                }
-                if was_undone || counted.is_some() {
-                    continue;
-                }
-                same
-            }
+        let Some(guess) = &action.guess else {
+            continue;
         };
-        if hit {
-            tally.hits += 1;
+        let was_undone = undone.contains(&action.id);
+        if guess.by_itself {
+            if was_undone {
+                put_back.push(&action.from);
+            }
         } else {
-            tally.misses += 1;
+            let counted = put_back.iter().position(|file| *file == action.from);
+            if let Some(counted) = counted {
+                put_back.remove(counted);
+            }
+            if was_undone || counted.is_some() {
+                continue;
+            }
+        }
+        let right = !was_undone && action.to.parent() == Some(&guess.folder);
+        tally.guesses.add(right);
+        if guess.sure {
+            tally.sure.add(right);
         }
     }
     tally
 }
 
-/// The count in one line, for the AI page of the settings window.
-pub fn tally_line(tally: &Tally) -> String {
-    let all = tally.hits + tally.misses;
-    match (tally.hits, all) {
-        (_, 0) => "No guesses to count yet.".to_owned(),
-        (1, _) => format!("The model was right 1 time out of {all}."),
-        (hits, _) => format!("The model was right {hits} times out of {all}."),
+impl Count {
+    fn add(&mut self, right: bool) {
+        self.all += 1;
+        self.right += u32::from(right);
     }
 }
 
-/// Moves `file` into `folder` under the same name, and writes it down as Sift's doing, with `reason`.
+/// The count in one line, for the AI page of the settings window.
+pub fn tally_line(tally: &Tally) -> String {
+    let Count { right, all } = tally.guesses;
+    if all == 0 {
+        return "No guesses to count yet.".to_owned();
+    }
+    let times = if right == 1 { "time" } else { "times" };
+    let line = format!("The model was right {right} {times} out of {all}.");
+    match tally.sure {
+        Count { all: 0, .. } => line,
+        Count { right, all } => format!("{line} When sure: {right} out of {all}."),
+    }
+}
+
+/// Moves `file` into `folder` under the same name, and writes it down as Sift's doing, with `reason` and what
+/// a model had guessed.
 ///
 /// Refuses when a file of that name is already in the folder, unless `keep_both`: the file then gets the first
 /// number that is free, as `lab (1).pdf`. Either way nothing is replaced, and the file in the folder is not touched.
@@ -147,18 +124,25 @@ pub fn file_into(
     folder: &Path,
     keep_both: bool,
     reason: &str,
+    guess: Option<&Guess>,
 ) -> Result<Action, Error> {
     let Some(name) = file.file_name() else {
         return Err(Error::Missing(file.to_path_buf()));
     };
 
-    let moved = log.move_file(MODULE.id, file, &folder.join(name), reason);
+    let moved = log.move_file(MODULE.id, file, &folder.join(name), reason, guess.cloned());
     if !keep_both || !matches!(moved, Err(Error::InTheWay(_))) {
         return moved;
     }
     // The log says so each time a name is taken, so no number is ever given twice.
     for number in 1..=NUMBERS {
-        match log.move_file(MODULE.id, file, &folder.join(numbered(Path::new(name), number)), reason) {
+        match log.move_file(
+            MODULE.id,
+            file,
+            &folder.join(numbered(Path::new(name), number)),
+            reason,
+            guess.cloned(),
+        ) {
             Err(Error::InTheWay(_)) => {}
             moved => return moved,
         }
@@ -191,7 +175,7 @@ mod tests {
         let mut log = ActionLog::new(&scratch.dir().join("data"));
 
         let you_chose = reason(By::Person, &folder, None);
-        let action = file_into(&mut log, &file, &folder, false, &you_chose).unwrap();
+        let action = file_into(&mut log, &file, &folder, false, &you_chose, None).unwrap();
 
         assert!(!file.exists());
         assert_eq!(fs::read_to_string(folder.join("lab.pdf")).unwrap(), "the lab");
@@ -213,7 +197,7 @@ mod tests {
         fs::write(folder.join("lab.pdf"), "already there").unwrap();
         let mut log = ActionLog::new(&scratch.dir().join("data"));
 
-        let refused = file_into(&mut log, &file, &folder, false, "You chose Physique");
+        let refused = file_into(&mut log, &file, &folder, false, "You chose Physique", None);
 
         assert!(matches!(refused, Err(Error::InTheWay(_))));
         assert_eq!(fs::read_to_string(&file).unwrap(), "new");
@@ -221,7 +205,7 @@ mod tests {
 
         // Kept next to it: the first number that is free, and Undo gives the file its own name back.
         fs::write(folder.join("lab (1).pdf"), "there too").unwrap();
-        let kept = file_into(&mut log, &file, &folder, true, "You chose Physique").unwrap();
+        let kept = file_into(&mut log, &file, &folder, true, "You chose Physique", None).unwrap();
 
         assert_eq!(kept.to, folder.join("lab (2).pdf"));
         assert_eq!(fs::read_to_string(folder.join("lab.pdf")).unwrap(), "already there");
@@ -231,19 +215,20 @@ mod tests {
     }
 
     #[test]
-    fn the_log_keeps_what_the_model_said_next_to_what_was_chosen() {
+    fn the_reason_says_what_the_model_said_next_to_what_was_chosen() {
         let physique = Path::new("/school/Autumn/Physique");
-        let said = Said {
-            folder: Path::new("/school/Autumn/Chimie"),
-            reason: "a lab report",
+        let guessed = Guessed {
+            path: "/school/Autumn/Chimie".into(),
+            sure: true,
+            reason: "a lab report".to_owned(),
         };
 
         assert_eq!(
-            reason(By::Person, physique, Some(&said)),
+            reason(By::Person, physique, Some(&guessed)),
             "You chose Physique. The model said Chimie: a lab report"
         );
         assert_eq!(
-            reason(By::Sift, said.folder, Some(&said)),
+            reason(By::Sift, &guessed.path, Some(&guessed)),
             "The model said Chimie: a lab report"
         );
         assert_eq!(reason(By::Sift, physique, None), "Its name names Physique");
@@ -251,17 +236,28 @@ mod tests {
 
     #[test]
     fn the_models_hits_and_misses_are_counted_from_the_log() {
-        // A line of the log: a file moved from Downloads into a folder of /school.
-        fn moved(id: u64, file: &str, folder: &str, reason: &str) -> Action {
+        // A line of the log: a file moved from Downloads into a folder of /school, with the folder a model guessed.
+        fn moved(id: u64, file: &str, folder: &str, guess: Option<(&str, bool)>) -> Action {
             Action {
                 id,
                 at: "2026-12-02T10:00:00Z".to_owned(),
                 module: "sift".to_owned(),
                 from: Path::new("/downloads").join(file),
                 to: Path::new("/school").join(folder).join(file),
-                reason: reason.to_owned(),
+                reason: "why".to_owned(),
                 undoes: None,
+                guess: guess.map(|(folder, sure)| Guess {
+                    folder: Path::new("/school").join(folder),
+                    sure,
+                    by_itself: false,
+                }),
             }
+        }
+        // A file Sift moved by itself, on a sure guess.
+        fn by_itself(id: u64, file: &str, folder: &str) -> Action {
+            let mut action = moved(id, file, folder, Some((folder, true)));
+            action.guess.as_mut().unwrap().by_itself = true;
+            action
         }
         // The line Undo adds: the file goes back where the move took it from.
         fn undo(id: u64, of: &Action) -> Action {
@@ -269,90 +265,42 @@ mod tests {
                 id,
                 from: of.to.clone(),
                 to: of.from.clone(),
-                reason: format!("Undo of action {}", of.id),
                 undoes: Some(of.id),
+                guess: None,
                 ..of.clone()
             }
         }
         assert_eq!(tally_line(&tally(&[])), "No guesses to count yet.");
 
-        let taken_back = moved(
-            6,
-            "f.pdf",
-            "English",
-            "You chose English. The model said Chimie: a lab report",
-        );
-        let by_itself = moved(10, "h.pdf", "Chimie", "The model said Chimie: a lab report");
-        let (undo_7, undo_11) = (undo(7, &taken_back), undo(11, &by_itself));
+        let taken_back = moved(5, "e.pdf", "English", Some(("Autumn/Chimie", true)));
+        let put_back = by_itself(9, "g.pdf", "Autumn/Chimie");
+        let (undo_6, undo_10) = (undo(6, &taken_back), undo(10, &put_back));
         let log = [
             // No guess from a model: not counted.
-            moved(1, "a.pdf", "Chimie", "You chose Chimie"),
-            moved(2, "b.pdf", "Chimie", "Its name names Chimie"),
-            // The person chose the model's folder: a hit. Another folder, or one whose name starts the same: a miss.
-            moved(
-                3,
-                "c.pdf",
-                "Chimie",
-                "You chose Chimie. The model said Chimie: a lab report",
-            ),
-            moved(
-                4,
-                "d.pdf",
-                "English",
-                "You chose English. The model said Histoire: the French Revolution",
-            ),
-            moved(
-                5,
-                "e.pdf",
-                "Chimie",
-                "You chose Chimie. The model said Chimie 2: a lab report",
-            ),
+            moved(1, "a.pdf", "Autumn/Chimie", None),
+            // The person chose the model's folder: a hit. Another folder, or one of the same name: a miss.
+            moved(2, "b.pdf", "Autumn/Chimie", Some(("Autumn/Chimie", true))),
+            moved(3, "c.pdf", "English", Some(("Histoire", false))),
+            moved(4, "d.pdf", "Autumn/Chimie", Some(("Spring/Chimie", false))),
             // Chosen, then taken back: not counted. The next choice for that file is.
             taken_back,
-            undo_7,
-            moved(
-                8,
-                "f.pdf",
-                "Chimie",
-                "You chose Chimie. The model said Chimie: a lab report",
-            ),
+            undo_6,
+            moved(7, "e.pdf", "Autumn/Chimie", Some(("Autumn/Chimie", true))),
             // Moved by Sift itself and left there: a hit.
-            moved(9, "g.pdf", "Chimie", "The model said Chimie: a lab report"),
+            by_itself(8, "f.pdf", "Autumn/Chimie"),
             // Moved by Sift itself and put back: a miss, once, whatever folder the person then chooses.
-            by_itself,
-            undo_11,
-            moved(
-                12,
-                "h.pdf",
-                "English",
-                "You chose English. The model said Chimie: a lab report",
-            ),
-            // Another module's move says nothing about the model.
-            Action {
-                module: "shelf".to_owned(),
-                ..moved(13, "i.pdf", "Chimie", "The model said Chimie: a lab report")
-            },
+            put_back,
+            undo_10,
+            moved(11, "g.pdf", "English", Some(("Autumn/Chimie", true))),
         ];
 
         let counted = tally(&log);
-        assert_eq!(counted, Tally { hits: 3, misses: 3 });
-        assert_eq!(tally_line(&counted), "The model was right 3 times out of 6.");
+        assert_eq!(counted.guesses, Count { right: 3, all: 6 });
+        assert_eq!(counted.sure, Count { right: 3, all: 4 });
         assert_eq!(
-            tally_line(&Tally { hits: 1, misses: 0 }),
-            "The model was right 1 time out of 1."
+            tally_line(&counted),
+            "The model was right 3 times out of 6. When sure: 3 out of 4."
         );
-
-        // What `reason` writes today is what `tally` reads.
-        let (chimie, english) = (Path::new("/school/Chimie"), Path::new("/school/English"));
-        let said = Said {
-            folder: chimie,
-            reason: "a lab report",
-        };
-        let written = [
-            moved(1, "a.pdf", "Chimie", &reason(By::Person, chimie, Some(&said))),
-            moved(2, "b.pdf", "English", &reason(By::Person, english, Some(&said))),
-            moved(3, "c.pdf", "Chimie", &reason(By::Sift, chimie, Some(&said))),
-        ];
-        assert_eq!(tally(&written), Tally { hits: 2, misses: 1 });
+        assert_eq!(tally_line(&tally(&log[2..3])), "The model was right 0 times out of 1.");
     }
 }

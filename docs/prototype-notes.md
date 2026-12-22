@@ -9,11 +9,9 @@ All of it was built and measured on a MacBook Pro M5 Pro with macOS 27.2.
 
 ## Picking it up again
 
-The project went on stand-by on 1 Dec 2026, in a state that works on macOS.
-
 1. Read the README's status and its [Parked](../README.md#parked) list: what works, and what was left for later.
 2. Ask Jerry for what they noted while using the app. That comes before the Parked list.
-3. Run the seven checks below. They pass, with 143 tests in the core and 4 in the page.
+3. Run the seven checks below. They pass, with 145 tests in the core and 4 in the page.
 4. The scripts to test without a mouse are in [scripts/test-aids](../scripts/test-aids/README.md).
 5. Before a change to the words of Sift's question, run the trial there, on the small model.
 
@@ -91,6 +89,8 @@ Shelf onto Applications, and opens it with a double click. Apple Silicon only. T
 | `src-tauri/src/modules/ai/`       | The AI module. `model.rs` asks a model a question, `http.rs` sends it, `config.rs` is its part of the settings |
 | `src-tauri/src/settings.rs`       | The settings file, and each module's own values in it                     |
 | `src-tauri/src/log.rs`            | The action log: move, rename, undo                                        |
+| `src-tauri/src/names.rs`          | A file's or a folder's own name, for a line                               |
+| `src-tauri/src/whole.rs`          | Writes one of Shelf's own files so that it is always whole                |
 | `src-tauri/src/panel.rs`          | The panel's window: create, place, destroy, and on macOS the news that the pointer came over it. One part per system |
 | `src-tauri/src/settings_window.rs`| The settings window, General, and the folder picker                       |
 | `src-tauri/src/storage.rs`        | Shelf's own files, for the Storage page                                   |
@@ -315,7 +315,7 @@ pnpm test
   `-V`, and writes an empty file at the path after `--output`. It does not cover the test aid.
 - **The page has one test file,** for which names the search finds and where its marks fall
   (`src/panel/search.test.ts`). Node runs it as it is: no test library.
-- **Tests are few on purpose:** only the ones that protect a real behaviour. 143 today in the core. None needs a
+- **Tests are few on purpose:** only the ones that protect a real behaviour. 145 today in the core. None needs a
   model: the AI module's tests talk to a small server of their own, on this machine. One of them watches a real
   scratch folder, and takes two seconds.
 
@@ -568,12 +568,15 @@ The AI module and Sift's question:
 - The reason in the action log: "You chose English. The model said Histoire: text is about the French
   Revolution" for a click, "The model said Chimie: ..." or "Its name names Chimie" for a file Sift moved by
   itself.
-- The count on the AI page reads those reasons (`tally` in `filing.rs`), at each look at the page:
+- The move's line in the log also has `guess`: the model's folder as a path, whether it was sure, and whether Sift
+  followed it by itself. The reason is only for the person reading.
+- The count on the AI page reads `guess` (`tally` in `filing.rs`), at each look at the page. Moves written before
+  that field was added are not counted.
   - A hit: the file went into the model's folder, by a click or by itself, and stayed there.
   - A miss: another folder was chosen, or a file Sift moved by itself was put back.
   - Not counted: a file with no guess, and a click that was undone. What is chosen next counts.
   - A file counts once: after Sift's own move was put back, the click that then moves it is not a second miss.
-  - A guess the model was not sure of counts as any other.
+  - "When sure" counts the sure guesses again, apart: only those can move a file by themselves.
 - Auto-move only takes the files that just arrived: one that was there when the switch was turned on stays,
   and so does one that Undo brought back.
 - The "Try" button asks about `devoir 4 - cinématique.docx` among four made-up folders. It works with both
@@ -647,10 +650,6 @@ Each is small, and none is half built. What to build next is under Parked in the
   and plain text files.
 - **The AI page does not hear of a change made elsewhere** until the window comes to the front again.
 - **The model's reason is in English,** whatever the file's language. The interface is in English only.
-- **The count of hits and misses cannot tell a sure guess from one that is not.** The reason in the log does
-  not say which it was, and only a sure guess is moved by itself. The smallest change: write "The model said
-  Chimie, not sure: ..." for such a guess, and count the two apart. The lines written before would count as sure.
-- **Two folders of the same name** count as one in the count: the reason says a folder's own name, not its path.
 - **On Windows, a watched folder that is removed and made again** is no longer watched, says `notify`, and
   Sift does not know it. A restart, or a change of the watched folder, watches it again. On macOS the watch
   holds.

@@ -16,7 +16,7 @@ name in them is made up. None is part of the app.
   `pnpm exec vite build --outDir <scratch>/dist`, copy `stub.js` there, put `<script src="/stub.js"></script>`
   before the page's own script in `index.html`, and serve the folder on localhost. `?w=shelf` is the panel,
   `&tab=shelf` its Shelf tab with made-up rows and groups (`&loose=0` for no row out of a group, `&groups=0` for no
-  group), `?page=ai` the AI page (`general`, `sift`, `storage` the others), `&down=1` a server that does not answer, `&dark=1` dark mode. `&act=<script>` runs
+  group), `?page=ai` the AI page (`general`, `sift`, `storage` the others), `&down=1` a server that does not answer, `&away=1` one on another computer, `&dark=1` dark mode. `&act=<script>` runs
   a script once the page has loaded, to click the view into a state: the shelf's stand-ins change it as the core would.
   In such a script `emit("tauri://drag-over", {position: {x: 160, y: 300}})` holds files over the panel.
   `&older=1` gives Sift older downloads and a hidden file. In an `&act=` script, `type("labo pdf")` types in the

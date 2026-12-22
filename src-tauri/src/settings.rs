@@ -27,6 +27,8 @@ use std::{collections::BTreeMap, fs, io, path::Path};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
+use crate::whole;
+
 pub const FILE: &str = "settings.json";
 
 /// The name the settings file is kept under once the settings are reset.
@@ -87,6 +89,11 @@ impl Settings {
         }
     }
 
+    /// The same, with an error to show the person as it is: it says which part of the file is wrong.
+    pub fn own_or_why<T: DeserializeOwned + Default>(&self, module: &str) -> Result<T, String> {
+        (self.own(module)).map_err(|problem| format!("The \"{module}\" part of {FILE} could not be read: {problem}."))
+    }
+
     /// Whether the file has anything under this key.
     pub fn has_own(&self, key: &str) -> bool {
         self.own.contains_key(key)
@@ -100,15 +107,7 @@ impl Settings {
 
     /// Writes the settings file in `dir`, in place of the one that was there. The folder is made if needed.
     pub fn save(&self, dir: &Path) -> io::Result<()> {
-        let mut text = serde_json::to_string_pretty(self)?;
-        text.push('\n');
-
-        fs::create_dir_all(dir)?;
-        // Written under another name first, then renamed: the settings file is always whole, even if Shelf stops
-        // halfway through writing.
-        let unfinished = dir.join(format!("{FILE}.tmp"));
-        fs::write(&unfinished, text)?;
-        fs::rename(unfinished, dir.join(FILE))
+        whole::write(&dir.join(FILE), self)
     }
 }
 
@@ -124,6 +123,36 @@ pub fn update(dir: &Path, change: impl FnOnce(&mut Settings) -> io::Result<()>) 
     };
     change(&mut settings)?;
     settings.save(dir)
+}
+
+/// The settings in `dir`, read now. No file yet is a file with nothing set. The error says in one line why the file
+/// could not be read.
+pub fn read(dir: &Path) -> Result<Settings, String> {
+    match load(dir) {
+        Loaded::Found(settings) => Ok(settings),
+        Loaded::Missing => Ok(Settings::default()),
+        Loaded::Unreadable(problem) => Err(format!("{FILE} could not be read: {problem}.")),
+    }
+}
+
+/// Changes a module's own values in the settings file in `dir`, as [`update`] does. Refuses too when those values
+/// cannot be read, or when `edit` does. The error is one plain line.
+pub fn change_own<T: Serialize + DeserializeOwned + Default>(
+    dir: &Path,
+    module: &str,
+    edit: impl FnOnce(&mut T) -> Result<(), String>,
+) -> Result<(), String> {
+    // `update` only knows system errors, so ours travels inside one. It reads the same either way.
+    let said = |problem: String| io::Error::new(io::ErrorKind::InvalidData, problem);
+    update(dir, |settings| {
+        let mut values = settings.own_or_why(module).map_err(said)?;
+        edit(&mut values).map_err(said)?;
+        settings.set_own(module, &values)
+    })
+    .map_err(|error| match error.kind() {
+        io::ErrorKind::InvalidData => error.to_string(),
+        _ => format!("Shelf could not write {FILE}: {error}"),
+    })
 }
 
 /// Resets the settings in `dir`: the file is kept under another name, [`OLD`], and Shelf goes on as with no file

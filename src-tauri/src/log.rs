@@ -9,6 +9,8 @@
 //! {"id":1,"at":"2026-11-25T23:50:12Z","module":"sift","from":"/a/lab.pdf","to":"/b/lab.pdf","reason":"..."}
 //! ```
 //!
+//! A move of a file a model had a guess for also has a `guess`: see [`Guess`].
+//!
 //! Lines are only ever added. An undo is a line of its own that names the action it took back.
 //!
 //! Plain Rust: nothing here knows about Tauri. The caller says which folder the file is in.
@@ -40,6 +42,20 @@ pub struct Action {
     /// Only for an undo: the id of the action it took back. Left out of the line otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub undoes: Option<u64>,
+    /// What a model had guessed about the file, whatever was then done with it. Left out of the line without one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guess: Option<Guess>,
+}
+
+/// A model's guess about a file, kept with its move to count how often the model is right.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Guess {
+    /// The folder the model said.
+    pub folder: PathBuf,
+    /// Whether the model was sure.
+    pub sure: bool,
+    /// Whether the guess was followed with no click from the person.
+    pub by_itself: bool,
 }
 
 /// Why a move or an undo was refused. Whatever the reason, the file is where it was before.
@@ -63,12 +79,18 @@ pub enum Error {
 
 pub struct ActionLog {
     file: PathBuf,
+    /// The id of the last action since Shelf started, 0 before the first. A cleared log goes on counting from
+    /// here: a notification still on the screen names its move by its id, which must not become another move's.
+    last: u64,
 }
 
 impl ActionLog {
     /// The log kept in `dir`. Nothing is read or written before it is used.
     pub fn new(dir: &Path) -> Self {
-        Self { file: dir.join(FILE) }
+        Self {
+            file: dir.join(FILE),
+            last: 0,
+        }
     }
 
     /// Every action written down so far, oldest first. A line that cannot be understood is skipped.
@@ -77,13 +99,20 @@ impl ActionLog {
     }
 
     /// Moves or renames a file or a folder, and writes it down. `module` is the id of the module asking, and
-    /// `reason` says why in one line.
+    /// `reason` says why in one line. `guess` is what a model said about the file, if one did.
     ///
     /// Refuses when something is already at `to`. The folder `to` is in must exist.
     ///
     /// `&mut self` means the caller must have the log to itself. Two moves at once would otherwise pick the same id.
-    pub fn move_file(&mut self, module: &str, from: &Path, to: &Path, reason: &str) -> Result<Action, Error> {
-        self.record(module, from, to, reason, None)
+    pub fn move_file(
+        &mut self,
+        module: &str,
+        from: &Path,
+        to: &Path,
+        reason: &str,
+        guess: Option<Guess>,
+    ) -> Result<Action, Error> {
+        self.record(module, from, to, reason, None, guess)
     }
 
     /// Puts a file back where an action took it from, and writes that down too.
@@ -104,7 +133,7 @@ impl ActionLog {
         }
 
         let reason = format!("Undo of action {id}");
-        self.record(&action.module, &action.to, &action.from, &reason, Some(id))
+        self.record(&action.module, &action.to, &action.from, &reason, Some(id), None)
     }
 
     fn record(
@@ -114,6 +143,7 @@ impl ActionLog {
         to: &Path,
         reason: &str,
         undoes: Option<u64>,
+        guess: Option<Guess>,
     ) -> Result<Action, Error> {
         if !exists(from)? {
             return Err(Error::Missing(from.to_path_buf()));
@@ -127,13 +157,14 @@ impl ActionLog {
         // cannot be written down (one that is not valid Unicode), stops the move here.
         let text = self.read()?;
         let action = Action {
-            id: next_id(&text),
+            id: next_id(&text).max(self.last + 1),
             at: now(),
             module: module.to_owned(),
             from: from.to_path_buf(),
             to: to.to_path_buf(),
             reason: reason.to_owned(),
             undoes,
+            guess,
         };
         let mut line = serde_json::to_string(&action).map_err(io::Error::from)?;
         line.push('\n');
@@ -159,11 +190,12 @@ impl ActionLog {
             let _ = fs::rename(to, from);
             return Err(error.into());
         }
+        self.last = action.id;
         Ok(action)
     }
 
     /// Empties the log, by removing its file. The files it moved stay where they are, but none of those moves can
-    /// be undone any more. The next action starts from 1 again.
+    /// be undone any more.
     pub fn clear(&mut self) -> io::Result<()> {
         match fs::remove_file(&self.file) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
@@ -261,7 +293,7 @@ mod tests {
         let mut log = log_in(&scratch);
 
         let action = log
-            .move_file("sift", &from, &to, "The name matches the course")
+            .move_file("sift", &from, &to, "The name matches the course", None)
             .unwrap();
 
         assert!(!from.exists());
@@ -288,9 +320,11 @@ mod tests {
         fs::create_dir(&folder).unwrap();
         let mut log = log_in(&scratch);
 
-        let first = log.move_file("sift", &file, &folder.join("a.txt"), "first").unwrap();
+        let first = log
+            .move_file("sift", &file, &folder.join("a.txt"), "first", None)
+            .unwrap();
         let second = log
-            .move_file("sift", &folder, &scratch.dir().join("old notes"), "second")
+            .move_file("sift", &folder, &scratch.dir().join("old notes"), "second", None)
             .unwrap();
 
         assert_eq!((first.id, second.id), (1, 2));
@@ -303,7 +337,7 @@ mod tests {
         let from = scratch.file("a.txt", "a");
         let to = scratch.dir().join("b.txt");
         let mut log = log_in(&scratch);
-        log.move_file("sift", &from, &to, "why").unwrap();
+        log.move_file("sift", &from, &to, "why", None).unwrap();
 
         let undo = log.undo(1).unwrap();
 
@@ -322,7 +356,7 @@ mod tests {
         let from = scratch.file("a.txt", "moved");
         let to = scratch.dir().join("b.txt");
         let mut log = log_in(&scratch);
-        log.move_file("sift", &from, &to, "why").unwrap();
+        log.move_file("sift", &from, &to, "why", None).unwrap();
         // Another file takes the old place.
         scratch.file("a.txt", "newer");
 
@@ -340,7 +374,7 @@ mod tests {
         let from = scratch.file("a.txt", "a");
         let to = scratch.dir().join("b.txt");
         let mut log = log_in(&scratch);
-        log.move_file("sift", &from, &to, "why").unwrap();
+        log.move_file("sift", &from, &to, "why", None).unwrap();
         // Someone moves it on by hand.
         fs::rename(&to, scratch.dir().join("c.txt")).unwrap();
 
@@ -358,7 +392,7 @@ mod tests {
         let to = scratch.file("b.txt", "b");
         let mut log = log_in(&scratch);
 
-        let refused = log.move_file("sift", &from, &to, "why");
+        let refused = log.move_file("sift", &from, &to, "why", None);
 
         assert!(matches!(refused, Err(Error::InTheWay(path)) if path == to));
         assert_eq!(fs::read_to_string(&from).unwrap(), "a");
@@ -372,7 +406,7 @@ mod tests {
         let from = scratch.dir().join("nothing.txt");
         let mut log = log_in(&scratch);
 
-        let refused = log.move_file("sift", &from, &scratch.dir().join("b.txt"), "why");
+        let refused = log.move_file("sift", &from, &scratch.dir().join("b.txt"), "why", None);
 
         assert!(matches!(refused, Err(Error::Missing(path)) if path == from));
         assert_eq!(lines(&log), 0);
@@ -384,7 +418,7 @@ mod tests {
         let from = scratch.file("a.txt", "a");
         let mut log = log_in(&scratch);
 
-        let refused = log.move_file("sift", &from, &scratch.dir().join("nowhere/a.txt"), "why");
+        let refused = log.move_file("sift", &from, &scratch.dir().join("nowhere/a.txt"), "why", None);
 
         assert!(matches!(refused, Err(Error::Io(_))));
         assert_eq!(fs::read_to_string(&from).unwrap(), "a");
@@ -402,7 +436,7 @@ mod tests {
         let to = other.join(format!("shelf-test-{}.txt", std::process::id()));
         let mut log = log_in(&scratch);
 
-        let refused = log.move_file("sift", &from, &to, "why");
+        let refused = log.move_file("sift", &from, &to, "why", None);
 
         assert!(matches!(refused, Err(Error::OtherDisk { .. })), "{refused:?}");
         assert_eq!(fs::read_to_string(&from).unwrap(), "a");
@@ -416,7 +450,7 @@ mod tests {
         let from = scratch.file("a.txt", "a");
         let to = scratch.dir().join("b.txt");
         let mut log = log_in(&scratch);
-        log.move_file("sift", &from, &to, "why").unwrap();
+        log.move_file("sift", &from, &to, "why", None).unwrap();
         log.undo(1).unwrap();
         // Back by hand to where the first action left it: a second undo would find nothing wrong on disk.
         fs::rename(&from, &to).unwrap();
@@ -429,12 +463,31 @@ mod tests {
     }
 
     #[test]
+    fn a_number_is_not_used_again_after_the_log_is_cleared() {
+        let scratch = Scratch::new("log-clear");
+        let old = scratch.file("old.txt", "old");
+        let new = scratch.file("new.txt", "new");
+        let mut log = log_in(&scratch);
+        let first = log
+            .move_file("sift", &old, &scratch.dir().join("a.txt"), "why", None)
+            .unwrap();
+
+        log.clear().unwrap();
+        let to = scratch.dir().join("b.txt");
+        log.move_file("sift", &new, &to, "why", None).unwrap();
+
+        // An Undo still in sight for the first move must not take back the second one.
+        assert!(matches!(log.undo(first.id), Err(Error::Unknown(_))));
+        assert!(to.exists());
+    }
+
+    #[test]
     fn a_broken_line_is_skipped_and_does_not_swallow_the_next_one() {
         let scratch = Scratch::new("log-broken-line");
         let from = scratch.file("a.txt", "a");
         let to = scratch.dir().join("b.txt");
         let mut log = log_in(&scratch);
-        log.move_file("sift", &from, &to, "why").unwrap();
+        log.move_file("sift", &from, &to, "why", None).unwrap();
         // A line cut short, with no end.
         let mut text = log.read().unwrap();
         text.push_str("{\"id\":2,\"at\":\"2026-11-2");
@@ -457,7 +510,7 @@ mod tests {
         let to = scratch.dir().join("hiver.txt");
         let mut log = log_in(&scratch);
 
-        let action = log.move_file("sift", &from, &to, "first\nsecond").unwrap();
+        let action = log.move_file("sift", &from, &to, "first\nsecond", None).unwrap();
 
         assert_eq!(lines(&log), 1);
         assert_eq!(log.actions().unwrap(), [action]);

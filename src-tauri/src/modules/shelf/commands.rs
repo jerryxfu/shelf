@@ -6,10 +6,7 @@
 //! Tauri fixes the list of commands when the app is compiled, so these exist even when the module is off. They then
 //! answer with an error, which the page gets as a rejected promise.
 
-use std::{
-    io,
-    path::{Path, PathBuf},
-};
+use std::{io, path::PathBuf};
 
 use serde::Serialize;
 use tauri::{AppHandle, Manager, ipc::Response};
@@ -19,7 +16,7 @@ use super::{
     items::{Listing, Shelf},
     office::{self, App, Place, Refused},
 };
-use crate::{preview, reveal};
+use crate::{names::own_name, preview, reveal};
 
 /// What is on the shelf now. Every file is looked at again first: a row whose file is gone says so.
 #[tauri::command(async)]
@@ -52,8 +49,8 @@ pub fn shelf_remove(app: AppHandle, id: u64) -> Result<Listing, String> {
 pub fn shelf_open(app: AppHandle, id: u64) -> Result<(), String> {
     let file = path_of(&app, id)?;
     reveal::open(&file).map_err(|error| match error.kind() {
-        io::ErrorKind::NotFound => format!("Could not find {}.", name_of(&file)),
-        _ => format!("Could not open {}.", name_of(&file)),
+        io::ErrorKind::NotFound => format!("Could not find {}.", own_name(&file)),
+        _ => format!("Could not open {}.", own_name(&file)),
     })
 }
 
@@ -62,8 +59,8 @@ pub fn shelf_open(app: AppHandle, id: u64) -> Result<(), String> {
 pub fn shelf_show(app: AppHandle, id: u64) -> Result<(), String> {
     let file = path_of(&app, id)?;
     reveal::show(&file).map_err(|error| match error.kind() {
-        io::ErrorKind::NotFound => format!("Could not find {}.", name_of(&file)),
-        _ => format!("Could not show {}.", name_of(&file)),
+        io::ErrorKind::NotFound => format!("Could not find {}.", own_name(&file)),
+        _ => format!("Could not show {}.", own_name(&file)),
     })
 }
 
@@ -148,8 +145,8 @@ pub fn shelf_open_group(app: AppHandle, id: u64) -> Result<(), String> {
     for file in &files {
         match reveal::open(file) {
             Ok(()) => {}
-            Err(error) if error.kind() == io::ErrorKind::NotFound => gone.push(name_of(file)),
-            Err(_) => failed.push(name_of(file)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => gone.push(own_name(file)),
+            Err(_) => failed.push(own_name(file)),
         }
     }
     let lines = [("Could not find", gone), ("Could not open", failed)];
@@ -238,12 +235,6 @@ fn line(what: &str, names: &[String]) -> Option<String> {
         0 => format!("{what} {first}."),
         more => format!("{what} {first} and {more} more."),
     })
-}
-
-/// A file's name, for a line the panel shows. The whole path would not fit.
-fn name_of(file: &Path) -> String {
-    let name = file.file_name().unwrap_or(file.as_os_str());
-    name.to_string_lossy().into_owned()
 }
 
 /// Where the row with this id is. The page names a row by its id, never by a path of its own.
